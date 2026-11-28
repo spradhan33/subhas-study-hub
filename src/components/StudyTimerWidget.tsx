@@ -114,8 +114,8 @@ export function StudyTimerWidget({
         </div>
 
         {!isRunningOrPaused && (
-          <div className={`grid gap-3 ${compact ? "grid-cols-1" : "grid-cols-1 sm:grid-cols-2"}`}>
-            <div>
+          <div className={`grid gap-3 ${compact ? "grid-cols-1" : "grid-cols-1 xl:grid-cols-2"}`}>
+            <div className="min-w-0">
               <label
                 htmlFor="timer-track"
                 className="mb-1.5 block text-xs text-desk-secondary"
@@ -136,11 +136,11 @@ export function StudyTimerWidget({
               </select>
             </div>
 
-            <div>
+            <div className="min-w-0">
               <label className="mb-1.5 block text-xs text-desk-secondary">
                 Session preset
               </label>
-              <div className="flex gap-1.5">
+              <div className="flex flex-wrap gap-1.5">
                 {[
                   { label: "25m", mode: "pomodoro" as const, mins: 25 },
                   { label: "50m", mode: "pomodoro" as const, mins: 50 },
@@ -182,7 +182,7 @@ export function StudyTimerWidget({
               </div>
             </div>
 
-            <div className="sm:col-span-2">
+            <div className="min-w-0 xl:col-span-2">
               <label
                 htmlFor="timer-task"
                 className="mb-1.5 block text-xs text-desk-secondary"

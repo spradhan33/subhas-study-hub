@@ -137,6 +137,66 @@ export interface ProblemAttempt {
   assistanceLevel: AssistanceLevel;
   timeSpentMinutes: number;
   notes: string;
+  isRevisionAttempt?: boolean;
+}
+
+export type RevisionResult =
+  | "solved_independently"
+  | "needed_hint"
+  | "needed_ai"
+  | "could_not_solve";
+
+export type RevisionSourceKind =
+  | "leetcode_problem"
+  | "roadmap_coding_task"
+  | "nqt_program"
+  | "concept_lesson"
+  | "preseeded_ai";
+
+export interface RevisionEventRecord {
+  id: string;
+  sourceKey: string;
+  sourceKind: RevisionSourceKind;
+  taskId: string | null;
+  leetcodeNumber: number | null;
+  title: string;
+  topic: string;
+  difficulty: Difficulty | null;
+  learningTrack: LearningTrack;
+  originalCompletionDate: string; // YYYY-MM-DD (Asia/Kolkata)
+  originalAssistanceLevel: AssistanceLevel;
+  revisionNumber: number; // 1 = R1, 2 = R2, ...
+  dueDate: string; // YYYY-MM-DD (never 3-9 Dec 2026)
+  status: "pending" | "completed" | "cancelled";
+  completedDate: string | null;
+  outcome: RevisionResult | null;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RevisionSettings {
+  autoRevisionEnabled: boolean;
+  pauseGeneration: boolean;
+  includeConceptRecall: boolean;
+  intervals: number[]; // Default: [1, 3, 7, 14, 30] productive study days
+}
+
+export type ResetMode = "revision_only" | "full_progress";
+
+export interface ResetReport {
+  mode: ResetMode;
+  executedAt: string;
+  backendMode: "supabase" | "local_file";
+  verifiedRemoteMatch: boolean;
+  clearedRevisionEvents: number;
+  clearedRevisionAttempts: number;
+  clearedTaskCompletions: number;
+  clearedStudySessions: number;
+  clearedDailyNotes: number;
+  restoredPreseededProblems: number;
+  preservedSharpenerModules: number;
+  summary: string;
 }
 
 export interface LeetCodeProblemState {
@@ -228,6 +288,7 @@ export interface UserSettings {
   backupReminderEnabled: boolean;
   lastBackupExportAt: string | null;
   sharpenerSchedule: Record<string, { label: string; plannedMinutes: number; enabled: boolean }>;
+  revision: RevisionSettings;
 }
 
 export interface StudyHubState {
@@ -237,6 +298,7 @@ export interface StudyHubState {
   settings: UserSettings;
   taskStates: Record<string, TaskStateRecord>;
   problemStates: Record<number, LeetCodeProblemState>;
+  revisionEvents: RevisionEventRecord[];
   sharpenerModules: SharpenerModule[];
   studySessions: StudySessionRecord[];
   dailyNotes: Record<number, DailyNoteRecord>;

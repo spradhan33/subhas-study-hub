@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { normalizeStudyHubState } from "@/lib/seed-state";
 import { loadStudyHubState, saveStudyHubState } from "@/lib/storage/server-store";
 import { StudyHubStateSchema } from "@/lib/validation";
 
@@ -27,7 +28,7 @@ export async function PUT(request: Request) {
         { status: 400 }
       );
     }
-    const result = await saveStudyHubState(parsed.data);
+    const result = await saveStudyHubState(normalizeStudyHubState(parsed.data));
     return NextResponse.json({ ok: true, ...result });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Failed to save state";

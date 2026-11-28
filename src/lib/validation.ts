@@ -35,6 +35,51 @@ export const ProblemAttemptSchema = z.object({
   assistanceLevel: AssistanceLevelSchema,
   timeSpentMinutes: z.number().int().min(0).max(600),
   notes: z.string().max(4000),
+  isRevisionAttempt: z.boolean().optional(),
+});
+
+export const RevisionResultSchema = z.enum([
+  "solved_independently",
+  "needed_hint",
+  "needed_ai",
+  "could_not_solve",
+]);
+
+export const RevisionSourceKindSchema = z.enum([
+  "leetcode_problem",
+  "roadmap_coding_task",
+  "nqt_program",
+  "concept_lesson",
+  "preseeded_ai",
+]);
+
+export const RevisionEventSchema = z.object({
+  id: z.string().min(1),
+  sourceKey: z.string().min(1),
+  sourceKind: RevisionSourceKindSchema,
+  taskId: z.string().nullable(),
+  leetcodeNumber: z.number().int().positive().nullable(),
+  title: z.string().min(1).max(400),
+  topic: z.string().min(1).max(200),
+  difficulty: z.enum(["E", "M", "H"]).nullable(),
+  learningTrack: z.enum(["java_dsa", "sharpener_ds"]),
+  originalCompletionDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  originalAssistanceLevel: AssistanceLevelSchema,
+  revisionNumber: z.number().int().min(1),
+  dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  status: z.enum(["pending", "completed", "cancelled"]),
+  completedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+  outcome: RevisionResultSchema.nullable(),
+  notes: z.string().max(4000),
+  createdAt: z.string().min(1),
+  updatedAt: z.string().min(1),
+});
+
+export const RevisionSettingsSchema = z.object({
+  autoRevisionEnabled: z.boolean(),
+  pauseGeneration: z.boolean(),
+  includeConceptRecall: z.boolean(),
+  intervals: z.array(z.number().int().min(1).max(365)).min(1).max(10),
 });
 
 export const TaskStateRecordSchema = z.object({
@@ -144,6 +189,12 @@ export const UserSettingsSchema = z.object({
       enabled: z.boolean(),
     })
   ),
+  revision: RevisionSettingsSchema.optional().default({
+    autoRevisionEnabled: true,
+    pauseGeneration: false,
+    includeConceptRecall: true,
+    intervals: [1, 3, 7, 14, 30],
+  }),
 });
 
 export const StudyHubStateSchema = z.object({
@@ -153,6 +204,7 @@ export const StudyHubStateSchema = z.object({
   settings: UserSettingsSchema,
   taskStates: z.record(TaskStateRecordSchema),
   problemStates: z.record(LeetCodeProblemStateSchema),
+  revisionEvents: z.array(RevisionEventSchema).optional(),
   sharpenerModules: z.array(SharpenerModuleSchema),
   studySessions: z.array(StudySessionSchema),
   dailyNotes: z.record(DailyNoteSchema),

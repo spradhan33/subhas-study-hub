@@ -3,13 +3,24 @@ import { computeAnalytics } from "@/lib/analytics";
 import { migrateLegacyNqt26 } from "@/lib/legacy-migration";
 import { evaluateProblemMastery, getStatusLabel } from "@/lib/mastery";
 import {
+  applyRevisionOutcomeToEvents,
+  buildFullResetState,
+  buildResetRevisionOnlyState,
+  cancelPendingEventsForUncompletedTask,
+  classifyTaskRevisionEligibility,
+  DEFAULT_REVISION_SETTINGS,
+  upsertRevisionCycleForSource,
+} from "@/lib/revision";
+import {
   ALL_DAYS,
   ALL_PROBLEMS,
   ALL_TASKS,
   PRESEEDED_AI_PROBLEM_NUMBERS,
   ROADMAP_DATA,
+  TASK_BY_ID,
 } from "@/lib/roadmap";
 import {
+  addProductiveDays,
   computeProductiveDates,
   EXAM_BREAK_DATES,
   getSharpenerPlannedForDate,
@@ -239,5 +250,199 @@ describe("Supabase Publishable Key Configuration & Secret Protection", () => {
       if (origAnon === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
       else process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = origAnon;
     }
+  });
+});
+
+describe("Smart Spaced-Repetition Engine & Two-Tier Atomic Reset", () => {
+  it("computes productive-day R1..R5 schedules while skipping 3-9 Dec 2026 and continuing past Day 75", () => {
+    // 2 Dec + 1 productive day jumps straight over 3-9 Dec to 10 Dec
+    expect(addProductiveDays("2026-12-02", 1)).toBe("2026-12-10");
+    // 28 Nov intervals [1, 3, 7, 14, 30]
+    expect(addProductiveDays("2026-11-28", 1)).toBe("2026-11-29");
+    expect(addProductiveDays("2026-11-28", 3)).toBe("2026-12-01");
+    const r3 = addProductiveDays("2026-11-28", 7);
+    expect(isExamBreakDate(r3)).toBe(false);
+    expect(r3).toBe("2026-12-12");
+    // Past Day 75 continues seamlessly on calendar days
+    expect(addProductiveDays("2027-02-17", 1)).toBe("2027-02-18");
+    expect(addProductiveDays("2027-02-17", 30)).toBe("2027-03-19");
+  });
+
+  it("classifies eligible coding/NQT/concept tasks while excluding admin & error-log tasks", () => {
+    const codingTask = ALL_TASKS.find((t) => t.taskType === "coding_practice")!;
+    const nqtTask = ALL_TASKS.find((t) => t.taskType === "nqt_program")!;
+    const errorLogTask = ALL_TASKS.find((t) => t.taskType === "revision")!;
+    const pacingVideo = TASK_BY_ID["d1-i4"]!;
+    const conceptVideo = TASK_BY_ID["d1-i3"]!;
+
+    expect(classifyTaskRevisionEligibility(codingTask, true).eligible).toBe(true);
+    expect(classifyTaskRevisionEligibility(nqtTask, true).eligible).toBe(true);
+    expect(classifyTaskRevisionEligibility(errorLogTask, true).eligible).toBe(false);
+    expect(classifyTaskRevisionEligibility(pacingVideo, true).eligible).toBe(false);
+    expect(classifyTaskRevisionEligibility(conceptVideo, true).eligible).toBe(true);
+    expect(classifyTaskRevisionEligibility(conceptVideo, false).eligible).toBe(false);
+  });
+
+  it("prevents duplicate R1..R5 events on repeated completion & handles task uncompletion safely", () => {
+    const base = createInitialStudyHubState();
+    const lcNum = 53;
+    const now = new Date().toISOString();
+
+    const once = upsertRevisionCycleForSource(base.revisionEvents, {
+      sourceKey: `lc:${lcNum}`,
+      sourceKind: "leetcode_problem",
+      taskId: "d6-i5",
+      leetcodeNumber: lcNum,
+      title: "Maximum Subarray",
+      topic: "Arrays",
+      difficulty: "M",
+      learningTrack: "java_dsa",
+      completionDateIso: "2026-12-02",
+      assistanceLevel: "none",
+      settings: DEFAULT_REVISION_SETTINGS,
+      nowIso: now,
+    });
+    const twice = upsertRevisionCycleForSource(once, {
+      sourceKey: `lc:${lcNum}`,
+      sourceKind: "leetcode_problem",
+      taskId: "d6-i5",
+      leetcodeNumber: lcNum,
+      title: "Maximum Subarray",
+      topic: "Arrays",
+      difficulty: "M",
+      learningTrack: "java_dsa",
+      completionDateIso: "2026-12-02",
+      assistanceLevel: "none",
+      settings: DEFAULT_REVISION_SETTINGS,
+      nowIso: now,
+    });
+
+    const createdFor53 = twice.filter((e) => e.sourceKey === `lc:${lcNum}` && e.status === "pending");
+    expect(createdFor53.length).toBe(5);
+    expect(createdFor53[0].dueDate).toBe("2026-12-10"); // Never 3-9 Dec
+    expect(createdFor53.every((e) => !isExamBreakDate(e.dueDate))).toBe(true);
+
+    // Complete R1, then uncomplete source task -> R1 completed log preserved, R2..R5 pending cancelled
+    const afterReview = applyRevisionOutcomeToEvents(twice, {
+      eventId: createdFor53[0].id,
+      reviewDateIso: "2026-12-10",
+      outcome: "could_not_solve",
+      notes: "Need Kadane reset check",
+      intervals: DEFAULT_REVISION_SETTINGS.intervals,
+      nowIso: now,
+      isNowMastered: false,
+    });
+    expect(afterReview.nextScheduledDueDate).toBe("2026-12-11");
+
+    const afterUncomplete = cancelPendingEventsForUncompletedTask(
+      afterReview.events,
+      "d6-i5",
+      `lc:${lcNum}`,
+      now
+    );
+    const completedLogs = afterUncomplete.filter(
+      (e) => e.sourceKey === `lc:${lcNum}` && e.status === "completed"
+    );
+    const remainingPending = afterUncomplete.filter(
+      (e) => e.sourceKey === `lc:${lcNum}` && e.status === "pending"
+    );
+    expect(completedLogs.length).toBe(1);
+    expect(remainingPending.length).toBe(0);
+  });
+
+  it("supports Option A (Revision Reset Only) and Option B (Full Learning Reset) atomically", () => {
+    const state = createInitialStudyHubState();
+    const now = new Date().toISOString();
+
+    // Customize Sharpener module + complete a DSA task + grant independent LeetCode mastery + add revision attempt
+    state.sharpenerModules.push({
+      id: "mod-custom",
+      title: "Python & Pandas Custom Module",
+      description: "Kept across resets",
+      orderIndex: 1,
+      createdAt: now,
+      lessons: [
+        {
+          id: "les-1",
+          moduleId: "mod-custom",
+          title: "DataFrames",
+          resourceUrl: "",
+          estimatedMinutes: 45,
+          actualMinutes: 45,
+          status: "completed",
+          scheduledDate: null,
+          notes: "",
+          updatedAt: now,
+        },
+      ],
+      assignments: [],
+    });
+    state.taskStates["d1-i6"].status = "completed";
+    state.problemStates[53].status = "independently_mastered";
+    state.problemStates[53].attempts = [
+      {
+        id: "a1",
+        leetcodeNumber: 53,
+        attemptDate: "2026-11-28",
+        createdAt: now,
+        result: "accepted",
+        assistanceLevel: "none",
+        timeSpentMinutes: 20,
+        notes: "",
+      },
+      {
+        id: "a2",
+        leetcodeNumber: 53,
+        attemptDate: "2026-12-01",
+        createdAt: now,
+        result: "accepted",
+        assistanceLevel: "none",
+        timeSpentMinutes: 15,
+        notes: "",
+      },
+    ];
+    state.problemStates[7].attempts.push({
+      id: "rev-a1",
+      leetcodeNumber: 7,
+      attemptDate: "2026-12-10",
+      createdAt: now,
+      result: "failed",
+      assistanceLevel: "hint",
+      timeSpentMinutes: 10,
+      notes: "Revision fail",
+      isRevisionAttempt: true,
+    });
+    state.dailyNotes[1] = {
+      dayNumber: 1,
+      date: "2026-11-28",
+      content: "Day 1 notes",
+      errorLog: "Overflow error",
+      updatedAt: now,
+    };
+
+    // Option A: Reset revision system only
+    const optA = buildResetRevisionOnlyState(state, "local_file");
+    expect(optA.nextState.revisionEvents.length).toBe(0);
+    expect(optA.nextState.taskStates["d1-i6"].status).toBe("completed");
+    expect(optA.nextState.problemStates[53].status).toBe("independently_mastered");
+    expect(optA.nextState.problemStates[7].attempts.length).toBe(0);
+    expect(optA.nextState.problemStates[7].scheduledRevisionDate).toBeNull();
+    expect(optA.nextState.sharpenerModules.length).toBe(2);
+    expect(optA.nextState.sharpenerModules[1].lessons[0].status).toBe("completed");
+
+    // Option B: Full learning reset preserves Sharpener module/lesson syllabus & restores 11 baseline AI problems
+    const optB = buildFullResetState(state, "supabase");
+    expect(optB.nextState.taskStates["d1-i6"].status).toBe("pending");
+    expect(optB.nextState.dailyNotes).toEqual({});
+    expect(optB.nextState.studySessions).toEqual([]);
+    expect(optB.nextState.problemStates[53].status).toBe("not_started");
+    expect(optB.nextState.revisionEvents.length).toBe(11);
+    for (const n of PRESEEDED_AI_PROBLEM_NUMBERS) {
+      expect(optB.nextState.problemStates[n].status).toBe("ai_assisted");
+      expect(optB.nextState.problemStates[n].starred).toBe(true);
+    }
+    expect(optB.nextState.sharpenerModules.length).toBe(2);
+    expect(optB.nextState.sharpenerModules[1].lessons[0].title).toBe("DataFrames");
+    expect(optB.nextState.sharpenerModules[1].lessons[0].status).toBe("pending");
   });
 });

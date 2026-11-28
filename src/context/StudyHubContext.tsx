@@ -12,15 +12,28 @@ import React, {
 import { computeAnalytics, type AnalyticsSnapshot } from "@/lib/analytics";
 import { migrateLegacyNqt26, type LegacyMigrationResult } from "@/lib/legacy-migration";
 import { evaluateProblemMastery } from "@/lib/mastery";
+import {
+  applyRevisionOutcomeToEvents,
+  buildFullResetState,
+  buildResetRevisionOnlyState,
+  cancelPendingEventsForUncompletedTask,
+  classifyTaskRevisionEligibility,
+  DEFAULT_REVISION_SETTINGS,
+  normalizeRevisionIntervals,
+  upsertRevisionCycleForSource,
+} from "@/lib/revision";
 import { ALL_DAYS, PROBLEM_BY_NUMBER, TASK_BY_ID } from "@/lib/roadmap";
-import { getLogicalTodayIso, isExamBreakDate } from "@/lib/schedule";
-import { createInitialStudyHubState } from "@/lib/seed-state";
+import { addProductiveDays, getLogicalTodayIso, isExamBreakDate } from "@/lib/schedule";
+import { createInitialStudyHubState, normalizeStudyHubState } from "@/lib/seed-state";
 import { StudyHubStateSchema } from "@/lib/validation";
 import type {
   AssistanceLevel,
   AttemptResult,
   CalendarOverride,
   LearningTrack,
+  ResetReport,
+  RevisionResult,
+  RevisionSettings,
   SharpenerAssignment,
   SharpenerLesson,
   StudyHubState,
@@ -54,7 +67,7 @@ interface StudyHubContextValue {
   isHydrated: boolean;
   timer: TimerState;
   // Task actions
-  updateTaskStatus: (taskId: string, status: TaskStatus) => void;
+  updateTaskStatus: (taskId: string, status: TaskStatus, completionDateOverride?: string) => void;
   rescheduleTask: (taskId: string, targetDayNumber: number, reason?: string) => void;
   // LeetCode actions
   logProblemAttempt: (params: {
@@ -67,6 +80,15 @@ interface StudyHubContextValue {
   }) => void;
   toggleProblemStar: (leetcodeNumber: number) => void;
   scheduleProblemRevision: (leetcodeNumber: number, date: string | null) => void;
+  // Smart Revision Engine actions
+  submitRevisionReview: (params: {
+    eventId: string;
+    outcome: RevisionResult;
+    reviewDate: string;
+    notes?: string;
+  }) => void;
+  rescheduleRevisionEvent: (eventId: string, newDueDate: string) => void;
+  updateRevisionSettings: (patch: Partial<RevisionSettings>) => void;
   // Sharpener actions
   addSharpenerModule: (title: string, description: string) => void;
   updateSharpenerModule: (id: string, title: string, description: string) => void;
@@ -104,7 +126,8 @@ interface StudyHubContextValue {
   exportFullJson: () => string;
   importFullJson: (raw: unknown) => void;
   importLegacyNqt26Json: (raw: unknown) => LegacyMigrationResult;
-  resetAllProgress: () => void;
+  resetRevisionSystem: () => Promise<ResetReport>;
+  resetAllProgress: (confirmPhrase: string) => Promise<ResetReport>;
 }
 
 const StudyHubContext = createContext<StudyHubContextValue | null>(null);
@@ -140,25 +163,36 @@ export function StudyHubProvider({ children }: { children: React.ReactNode }) {
 
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingPayloadRef = useRef<StudyHubState | null>(null);
+  const flushChainRef = useRef<Promise<void>>(Promise.resolve());
+  const flushSeqRef = useRef(0);
 
-  const flushToServer = useCallback(async (payload: StudyHubState) => {
-    try {
-      const res = await fetch("/api/state", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      if (res.ok) {
-        const json = await res.json();
-        setStorageMode(json.mode ?? "local_file");
-        setSyncStatus(json.mode === "supabase" ? "synced_cloud" : "synced_local");
-        pendingPayloadRef.current = null;
-      } else {
-        setSyncStatus("error");
+  const flushToServer = useCallback((payload: StudyHubState) => {
+    const mySeq = ++flushSeqRef.current;
+    const run = flushChainRef.current.then(async () => {
+      try {
+        const res = await fetch("/api/state", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        if (res.ok) {
+          const json = await res.json();
+          if (mySeq === flushSeqRef.current) {
+            setStorageMode(json.mode ?? "local_file");
+            setSyncStatus(json.mode === "supabase" ? "synced_cloud" : "synced_local");
+            pendingPayloadRef.current = null;
+          }
+        } else if (mySeq === flushSeqRef.current) {
+          setSyncStatus("error");
+        }
+      } catch {
+        if (mySeq === flushSeqRef.current) {
+          setSyncStatus("offline_cached");
+        }
       }
-    } catch {
-      setSyncStatus("offline_cached");
-    }
+    });
+    flushChainRef.current = run;
+    return run;
   }, []);
 
   // Flush any pending save if the user refreshes or closes the tab immediately
@@ -192,13 +226,14 @@ export function StudyHubProvider({ children }: { children: React.ReactNode }) {
           if (!active) return;
           const parsed = StudyHubStateSchema.safeParse(data.state);
           if (parsed.success) {
-            setState(parsed.data);
-            stateRef.current = parsed.data;
+            const normalized = normalizeStudyHubState(parsed.data);
+            setState(normalized);
+            stateRef.current = normalized;
             setStorageMode(data.mode);
             setUserEmail(data.userEmail ?? null);
             setSyncStatus(data.mode === "supabase" ? "synced_cloud" : "synced_local");
             try {
-              localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(parsed.data));
+              localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(normalized));
             } catch {
               // ignore storage quota errors
             }
@@ -215,8 +250,9 @@ export function StudyHubProvider({ children }: { children: React.ReactNode }) {
         if (cached && active) {
           const parsed = StudyHubStateSchema.safeParse(JSON.parse(cached));
           if (parsed.success) {
-            setState(parsed.data);
-            stateRef.current = parsed.data;
+            const normalized = normalizeStudyHubState(parsed.data);
+            setState(normalized);
+            stateRef.current = normalized;
             setSyncStatus("offline_cached");
             isHydratedRef.current = true;
             setIsHydrated(true);
@@ -288,7 +324,7 @@ export function StudyHubProvider({ children }: { children: React.ReactNode }) {
   );
 
   const updateTaskStatus = useCallback(
-    (taskId: string, status: TaskStatus) => {
+    (taskId: string, status: TaskStatus, completionDateOverride?: string) => {
       const seed = TASK_BY_ID[taskId];
       if (!seed) return;
       const now = new Date().toISOString();
@@ -304,6 +340,59 @@ export function StudyHubProvider({ children }: { children: React.ReactNode }) {
           actualMinutes: 0,
           updatedAt: now,
         };
+
+        const revSettings = prev.settings.revision ?? DEFAULT_REVISION_SETTINGS;
+        const eligibility = classifyTaskRevisionEligibility(
+          seed,
+          revSettings.includeConceptRecall
+        );
+        const completionDateIso =
+          completionDateOverride ?? getLogicalTodayIso(prev.settings.rolloverHour);
+
+        let nextRevisionEvents = prev.revisionEvents;
+        const nextProblemStates = { ...prev.problemStates };
+
+        if (status === "completed" && eligibility.eligible) {
+          const singleLc = eligibility.leetcodeNumber;
+          const linkedProb = singleLc ? prev.problemStates[singleLc] : undefined;
+          const assistanceLevel: AssistanceLevel =
+            linkedProb?.status === "ai_assisted" ? "ai_assisted" : "none";
+
+          nextRevisionEvents = upsertRevisionCycleForSource(prev.revisionEvents, {
+            sourceKey: eligibility.sourceKey,
+            sourceKind: eligibility.sourceKind,
+            taskId: seed.id,
+            leetcodeNumber: singleLc,
+            title: seed.title,
+            topic: seed.topic,
+            difficulty: seed.difficulty,
+            learningTrack: eligibility.learningTrack,
+            completionDateIso,
+            assistanceLevel,
+            settings: revSettings,
+            nowIso: now,
+          });
+
+          if (singleLc && nextProblemStates[singleLc]) {
+            const nextPending = nextRevisionEvents
+              .filter((e) => e.leetcodeNumber === singleLc && e.status === "pending")
+              .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+            if (nextPending[0]) {
+              nextProblemStates[singleLc] = {
+                ...nextProblemStates[singleLc],
+                scheduledRevisionDate: nextPending[0].dueDate,
+              };
+            }
+          }
+        } else if (existing.status === "completed" && status !== "completed") {
+          nextRevisionEvents = cancelPendingEventsForUncompletedTask(
+            prev.revisionEvents,
+            seed.id,
+            eligibility.sourceKey,
+            now
+          );
+        }
+
         return {
           ...prev,
           taskStates: {
@@ -314,6 +403,8 @@ export function StudyHubProvider({ children }: { children: React.ReactNode }) {
               updatedAt: now,
             },
           },
+          problemStates: nextProblemStates,
+          revisionEvents: nextRevisionEvents,
         };
       });
     },
@@ -395,13 +486,81 @@ export function StudyHubProvider({ children }: { children: React.ReactNode }) {
           params.result === "failed"
         );
 
-        // Automatically queue for revision if AI-assisted, hint, solution viewed, or failed
         const shouldStar =
           evaluation.isMastered
             ? current.starred
             : current.starred ||
               params.assistanceLevel !== "none" ||
               params.result !== "accepted";
+
+        const revSettings = prev.settings.revision ?? DEFAULT_REVISION_SETTINGS;
+        const sourceKey = `lc:${params.leetcodeNumber}`;
+        let nextRevisionEvents = prev.revisionEvents;
+        let nextScheduledDate = current.scheduledRevisionDate;
+
+        if (evaluation.isMastered) {
+          nextRevisionEvents = prev.revisionEvents.map((ev) =>
+            ev.sourceKey === sourceKey && ev.status === "pending"
+              ? { ...ev, status: "cancelled" as const, updatedAt: now }
+              : ev
+          );
+          nextScheduledDate = null;
+        } else if (params.result === "accepted" && params.assistanceLevel === "none") {
+          nextRevisionEvents = upsertRevisionCycleForSource(prev.revisionEvents, {
+            sourceKey,
+            sourceKind: "leetcode_problem",
+            taskId: null,
+            leetcodeNumber: params.leetcodeNumber,
+            title: prob.title,
+            topic: prob.topic,
+            difficulty: prob.difficulty,
+            learningTrack: "java_dsa",
+            completionDateIso: params.attemptDate,
+            assistanceLevel: params.assistanceLevel,
+            settings: revSettings,
+            nowIso: now,
+          });
+          const pending = nextRevisionEvents
+            .filter((e) => e.sourceKey === sourceKey && e.status === "pending")
+            .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+          nextScheduledDate = pending[0]?.dueDate ?? current.scheduledRevisionDate;
+        } else {
+          // Assisted or failed attempt: ensure immediate next-productive-day revision if enabled
+          if (revSettings.autoRevisionEnabled && !revSettings.pauseGeneration) {
+            const hasPending = prev.revisionEvents.some(
+              (e) => e.sourceKey === sourceKey && e.status === "pending"
+            );
+            const nextDue = addProductiveDays(params.attemptDate, 1);
+            if (!hasPending) {
+              const id = `rev:${sourceKey}:recover:${params.attemptDate}:${nextAttempts.length}`;
+              nextRevisionEvents = [
+                ...prev.revisionEvents,
+                {
+                  id,
+                  sourceKey,
+                  sourceKind: "leetcode_problem",
+                  taskId: null,
+                  leetcodeNumber: params.leetcodeNumber,
+                  title: prob.title,
+                  topic: prob.topic,
+                  difficulty: prob.difficulty,
+                  learningTrack: "java_dsa",
+                  originalCompletionDate: params.attemptDate,
+                  originalAssistanceLevel: params.assistanceLevel,
+                  revisionNumber: 1,
+                  dueDate: nextDue,
+                  status: "pending",
+                  completedDate: null,
+                  outcome: null,
+                  notes: params.notes || "Scheduled from assisted/failed attempt",
+                  createdAt: now,
+                  updatedAt: now,
+                },
+              ];
+            }
+            nextScheduledDate = nextDue;
+          }
+        }
 
         return {
           ...prev,
@@ -411,10 +570,12 @@ export function StudyHubProvider({ children }: { children: React.ReactNode }) {
               ...current,
               status: evaluation.status,
               starred: shouldStar,
+              scheduledRevisionDate: nextScheduledDate,
               lastAttemptDate: params.attemptDate,
               attempts: nextAttempts,
             },
           },
+          revisionEvents: nextRevisionEvents,
         };
       });
     },
@@ -462,6 +623,162 @@ export function StudyHubProvider({ children }: { children: React.ReactNode }) {
             [leetcodeNumber]: {
               ...current,
               scheduledRevisionDate: date,
+            },
+          },
+        };
+      });
+    },
+    [persistState]
+  );
+
+  const submitRevisionReview = useCallback(
+    (params: {
+      eventId: string;
+      outcome: RevisionResult;
+      reviewDate: string;
+      notes?: string;
+    }) => {
+      const now = new Date().toISOString();
+      persistState((prev) => {
+        const target = prev.revisionEvents.find((e) => e.id === params.eventId);
+        if (!target) return prev;
+
+        let nextProblemStates = prev.problemStates;
+        let isNowMastered = false;
+
+        if (target.leetcodeNumber !== null) {
+          const lcNum = target.leetcodeNumber;
+          const prob = PROBLEM_BY_NUMBER[lcNum];
+          const curProb = prev.problemStates[lcNum] ?? {
+            leetcodeNumber: lcNum,
+            status: prob?.isPreseededAiAssisted ? "ai_assisted" : "not_started",
+            starred: Boolean(prob?.isPreseededAiAssisted),
+            scheduledRevisionDate: null,
+            lastAttemptDate: null,
+            attempts: [],
+          };
+
+          const mappedResult: AttemptResult =
+            params.outcome === "could_not_solve" ? "failed" : "accepted";
+          const mappedAssistance: AssistanceLevel =
+            params.outcome === "solved_independently"
+              ? "none"
+              : params.outcome === "needed_hint"
+                ? "hint"
+                : "ai_assisted";
+
+          const nextAttempts = [
+            ...curProb.attempts,
+            {
+              id: makeId("revatt"),
+              leetcodeNumber: lcNum,
+              attemptDate: params.reviewDate,
+              createdAt: now,
+              result: mappedResult,
+              assistanceLevel: mappedAssistance,
+              timeSpentMinutes: 25,
+              notes: params.notes?.trim() || `Revision R${target.revisionNumber} (${params.outcome.replace(/_/g, " ")})`,
+              isRevisionAttempt: true,
+            },
+          ];
+
+          const evaluation = evaluateProblemMastery(
+            nextAttempts,
+            Boolean(prob?.isPreseededAiAssisted),
+            params.outcome !== "solved_independently"
+          );
+          isNowMastered = evaluation.isMastered;
+
+          nextProblemStates = {
+            ...prev.problemStates,
+            [lcNum]: {
+              ...curProb,
+              status: evaluation.status,
+              starred: evaluation.isMastered
+                ? false
+                : curProb.starred || params.outcome !== "solved_independently",
+              lastAttemptDate: params.reviewDate,
+              attempts: nextAttempts,
+            },
+          };
+        }
+
+        const revSettings = prev.settings.revision ?? DEFAULT_REVISION_SETTINGS;
+        const applied = applyRevisionOutcomeToEvents(prev.revisionEvents, {
+          eventId: params.eventId,
+          reviewDateIso: params.reviewDate,
+          outcome: params.outcome,
+          notes: params.notes ?? "",
+          intervals: revSettings.intervals,
+          nowIso: now,
+          isNowMastered,
+        });
+
+        if (target.leetcodeNumber !== null && nextProblemStates[target.leetcodeNumber]) {
+          nextProblemStates = {
+            ...nextProblemStates,
+            [target.leetcodeNumber]: {
+              ...nextProblemStates[target.leetcodeNumber],
+              scheduledRevisionDate: applied.nextScheduledDueDate,
+            },
+          };
+        }
+
+        return {
+          ...prev,
+          problemStates: nextProblemStates,
+          revisionEvents: applied.events,
+        };
+      });
+    },
+    [persistState]
+  );
+
+  const rescheduleRevisionEvent = useCallback(
+    (eventId: string, newDueDate: string) => {
+      if (!newDueDate || isExamBreakDate(newDueDate)) return;
+      const now = new Date().toISOString();
+      persistState((prev) => {
+        const target = prev.revisionEvents.find((e) => e.id === eventId);
+        if (!target) return prev;
+        const nextEvents = prev.revisionEvents.map((e) =>
+          e.id === eventId ? { ...e, dueDate: newDueDate, updatedAt: now } : e
+        );
+        const nextProblemStates = { ...prev.problemStates };
+        if (target.leetcodeNumber !== null && nextProblemStates[target.leetcodeNumber]) {
+          const earliest = nextEvents
+            .filter((e) => e.leetcodeNumber === target.leetcodeNumber && e.status === "pending")
+            .sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0];
+          nextProblemStates[target.leetcodeNumber] = {
+            ...nextProblemStates[target.leetcodeNumber],
+            scheduledRevisionDate: earliest?.dueDate ?? newDueDate,
+          };
+        }
+        return {
+          ...prev,
+          problemStates: nextProblemStates,
+          revisionEvents: nextEvents,
+        };
+      });
+    },
+    [persistState]
+  );
+
+  const updateRevisionSettings = useCallback(
+    (patch: Partial<RevisionSettings>) => {
+      persistState((prev) => {
+        const cur = prev.settings.revision ?? DEFAULT_REVISION_SETTINGS;
+        const nextIntervals = patch.intervals
+          ? normalizeRevisionIntervals(patch.intervals)
+          : cur.intervals;
+        return {
+          ...prev,
+          settings: {
+            ...prev.settings,
+            revision: {
+              ...cur,
+              ...patch,
+              intervals: nextIntervals,
             },
           },
         };
@@ -791,7 +1108,7 @@ export function StudyHubProvider({ children }: { children: React.ReactNode }) {
 
   const importFullJson = useCallback(
     (raw: unknown) => {
-      const parsed = StudyHubStateSchema.parse(raw);
+      const parsed = normalizeStudyHubState(StudyHubStateSchema.parse(raw));
       persistState(() => parsed);
     },
     [persistState]
@@ -806,9 +1123,75 @@ export function StudyHubProvider({ children }: { children: React.ReactNode }) {
     [persistState, state]
   );
 
-  const resetAllProgress = useCallback(() => {
-    persistState((prev) => createInitialStudyHubState(prev.ownerId));
-  }, [persistState]);
+  const applyServerVerifiedReset = useCallback(
+    async (mode: "revision_only" | "full_progress", confirmPhrase?: string): Promise<ResetReport> => {
+      if (mode === "full_progress" && confirmPhrase?.trim() !== "RESET") {
+        throw new Error('Type "RESET" exactly to confirm resetting all learning progress.');
+      }
+      if (saveTimerRef.current) {
+        clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      pendingPayloadRef.current = null;
+      setSyncStatus("saving");
+
+      try {
+        await flushChainRef.current;
+        const res = await fetch("/api/reset", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode, confirmPhrase }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || "Reset failed on server");
+        }
+        const verified = normalizeStudyHubState(StudyHubStateSchema.parse(data.state));
+        stateRef.current = verified;
+        setState(verified);
+        try {
+          localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(verified));
+        } catch {
+          // ignore
+        }
+        const report = data.report as ResetReport;
+        setStorageMode(report.backendMode);
+        setSyncStatus(report.backendMode === "supabase" ? "synced_cloud" : "synced_local");
+        return report;
+      } catch (err) {
+        // If offline in local mode, perform atomic client + cache reset safely,
+        // otherwise rethrow so cloud users never falsely think Supabase reset succeeded!
+        if (storageMode === "supabase") {
+          setSyncStatus("error");
+          throw err;
+        }
+        const fallback =
+          mode === "revision_only"
+            ? buildResetRevisionOnlyState(stateRef.current, "local_file")
+            : buildFullResetState(stateRef.current, "local_file");
+        stateRef.current = fallback.nextState;
+        setState(fallback.nextState);
+        try {
+          localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(fallback.nextState));
+        } catch {
+          // ignore
+        }
+        setSyncStatus("offline_cached");
+        return fallback.report;
+      }
+    },
+    [storageMode]
+  );
+
+  const resetRevisionSystem = useCallback(
+    () => applyServerVerifiedReset("revision_only"),
+    [applyServerVerifiedReset]
+  );
+
+  const resetAllProgress = useCallback(
+    (confirmPhrase: string) => applyServerVerifiedReset("full_progress", confirmPhrase),
+    [applyServerVerifiedReset]
+  );
 
   const analytics = useMemo(() => computeAnalytics(state), [state]);
 
@@ -827,6 +1210,9 @@ export function StudyHubProvider({ children }: { children: React.ReactNode }) {
         logProblemAttempt,
         toggleProblemStar,
         scheduleProblemRevision,
+        submitRevisionReview,
+        rescheduleRevisionEvent,
+        updateRevisionSettings,
         addSharpenerModule,
         updateSharpenerModule,
         deleteSharpenerModule,
@@ -847,6 +1233,7 @@ export function StudyHubProvider({ children }: { children: React.ReactNode }) {
         exportFullJson,
         importFullJson,
         importLegacyNqt26Json,
+        resetRevisionSystem,
         resetAllProgress,
       }}
     >

@@ -1,4 +1,8 @@
 import {
+  buildPreseededRevisionEvents,
+  DEFAULT_REVISION_SETTINGS,
+} from "@/lib/revision";
+import {
   ALL_PROBLEMS,
   ALL_TASKS,
   PRESEEDED_AI_PROBLEM_NUMBERS,
@@ -6,6 +10,7 @@ import {
 import { DEFAULT_SHARPENER_SCHEDULE } from "@/lib/schedule";
 import type {
   LeetCodeProblemState,
+  RevisionEventRecord,
   SharpenerModule,
   StudyHubState,
   TaskStateRecord,
@@ -81,12 +86,34 @@ export function createInitialStudyHubState(ownerId = "subha-owner"): StudyHubSta
       backupReminderEnabled: true,
       lastBackupExportAt: null,
       sharpenerSchedule: DEFAULT_SHARPENER_SCHEDULE,
+      revision: { ...DEFAULT_REVISION_SETTINGS },
     },
     taskStates,
     problemStates,
+    revisionEvents: buildPreseededRevisionEvents(now),
     sharpenerModules,
     studySessions: [],
     dailyNotes: {},
     calendarOverrides: [],
+  };
+}
+
+/**
+ * Ensures any parsed snapshot (from legacy Supabase rows or older JSON backups)
+ * carries normalized revision settings and revisionEvents without wiping explicit empty resets (`[]`).
+ */
+export function normalizeStudyHubState(
+  raw: Omit<StudyHubState, "revisionEvents"> & { revisionEvents?: RevisionEventRecord[] }
+): StudyHubState {
+  const hasExplicitEvents = Array.isArray(raw.revisionEvents);
+  return {
+    ...raw,
+    settings: {
+      ...raw.settings,
+      revision: raw.settings.revision ?? { ...DEFAULT_REVISION_SETTINGS },
+    },
+    revisionEvents: hasExplicitEvents
+      ? (raw.revisionEvents as RevisionEventRecord[])
+      : buildPreseededRevisionEvents(raw.updatedAt),
   };
 }

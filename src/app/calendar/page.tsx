@@ -47,17 +47,33 @@ export default function CalendarPage() {
   );
 
   const revisionDueByDate = useMemo(() => {
-    const map = new Map<string, number[]>();
+    const map = new Map<string, string[]>();
+    const addLabel = (dt: string, label: string) => {
+      const list = map.get(dt) ?? [];
+      if (!list.includes(label)) list.push(label);
+      map.set(dt, list);
+    };
+    for (const ev of state.revisionEvents ?? []) {
+      if (ev.status !== "pending") continue;
+      const lbl = ev.leetcodeNumber
+        ? `LC #${ev.leetcodeNumber} (R${ev.revisionNumber})`
+        : `${ev.title.slice(0, 26)} (R${ev.revisionNumber})`;
+      addLabel(ev.dueDate, lbl);
+    }
     for (const p of ALL_PROBLEMS) {
       const st = state.problemStates[p.leetcodeNumber];
       if (st?.scheduledRevisionDate) {
-        const list = map.get(st.scheduledRevisionDate) ?? [];
-        list.push(p.leetcodeNumber);
-        map.set(st.scheduledRevisionDate, list);
+        const hasEvent = (state.revisionEvents ?? []).some(
+          (e) =>
+            e.status === "pending" &&
+            e.leetcodeNumber === p.leetcodeNumber &&
+            e.dueDate === st.scheduledRevisionDate
+        );
+        if (!hasEvent) addLabel(st.scheduledRevisionDate, `LC #${p.leetcodeNumber}`);
       }
     }
     return map;
-  }, [state.problemStates]);
+  }, [state.problemStates, state.revisionEvents]);
 
   const selectedDaySummary = daySummaryByDate.get(selectedIso);
   const selectedIsBreak = isExamBreakDate(selectedIso);
@@ -247,11 +263,23 @@ export default function CalendarPage() {
 
                 {selectedRevs.length > 0 && (
                   <div className="border-b border-desk-border pb-3">
-                    <div className="font-medium text-desk-amber">
-                      Scheduled revisions
+                    <div className="flex items-center justify-between">
+                      <div className="font-medium text-desk-amber">
+                        Scheduled revisions ({selectedRevs.length})
+                      </div>
+                      <Link href="/revision" className="text-desk-secondary hover:text-desk-amber">
+                        Open Revision Center &rarr;
+                      </Link>
                     </div>
-                    <div className="mt-1 font-mono-num text-desk-ink">
-                      {selectedRevs.map((n) => `LC #${n}`).join(", ")}
+                    <div className="mt-1.5 flex flex-wrap gap-1.5 font-mono-num text-[11px] text-desk-ink">
+                      {selectedRevs.map((lbl) => (
+                        <span
+                          key={lbl}
+                          className="rounded-[4px] border border-desk-amber/30 bg-desk-amber-soft px-2 py-0.5 text-desk-amber"
+                        >
+                          {lbl}
+                        </span>
+                      ))}
                     </div>
                   </div>
                 )}

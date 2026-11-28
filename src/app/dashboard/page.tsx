@@ -114,12 +114,13 @@ export default function DashboardPage() {
           </div>
 
           <div className="logbook-card p-5">
-            <div className="text-xs text-desk-secondary">Today&apos;s study time</div>
+            <div className="text-xs text-desk-secondary">Spaced revisions</div>
             <div className="mt-2 font-mono-num text-[30px] font-medium leading-none text-desk-ink">
-              {totalTodayActual}m
+              {analytics.revision.dueTodayCount + analytics.revision.overdueCount}
+              <span className="ml-1.5 text-sm font-normal text-desk-mute">due</span>
             </div>
             <div className="mt-2 font-mono-num text-xs text-desk-mute">
-              of {totalTodayPlanned}m planned · {(analytics.studyTime.totalMinutes / 60).toFixed(1)}h total
+              {analytics.revision.activeQueueCount} scheduled · {(analytics.studyTime.totalMinutes / 60).toFixed(1)}h logged
             </div>
           </div>
         </section>
@@ -182,7 +183,7 @@ export default function DashboardPage() {
                   Today&apos;s learning plan — Day {analytics.currentDayNumber}
                 </h2>
                 <p className="mt-0.5 text-xs text-desk-secondary">
-                  {currentDay?.title} ({formatReadableDate(currentDay?.date ?? analytics.logicalTodayIso)})
+                  {currentDay?.title} ({formatReadableDate(currentDay?.date ?? analytics.logicalTodayIso)}) · {totalTodayActual}/{totalTodayPlanned}m today
                 </p>
               </div>
               <Link
@@ -263,6 +264,51 @@ export default function DashboardPage() {
 
           <div className="min-w-0 space-y-6">
             <StudyTimerWidget compact />
+
+            {/* Spaced Repetition Quick Queue */}
+            <section className="logbook-card p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-medium text-desk-ink">
+                  Spaced-repetition queue
+                </h2>
+                <Link
+                  href="/revision"
+                  className="font-mono-num text-xs text-desk-secondary hover:text-desk-amber"
+                >
+                  Open workspace &rarr;
+                </Link>
+              </div>
+              {(state.revisionEvents ?? []).filter((e) => e.status === "pending").length === 0 ? (
+                <p className="text-xs leading-relaxed text-desk-secondary">
+                  No active spaced revisions queued right now. Completing coding problems or NQT exercises automatically schedules R1–R5 reviews.
+                </p>
+              ) : (
+                <ul className="divide-y divide-desk-border text-xs">
+                  {(state.revisionEvents ?? [])
+                    .filter((e) => e.status === "pending")
+                    .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
+                    .slice(0, 4)
+                    .map((ev) => (
+                      <li key={ev.id} className="flex items-center justify-between gap-2 py-2">
+                        <div className="min-w-0 truncate text-desk-ink">
+                          <span className="mr-1.5 font-mono-num text-desk-amber">R{ev.revisionNumber}</span>
+                          {ev.leetcodeNumber ? `#${ev.leetcodeNumber} ` : ""}
+                          {ev.title}
+                        </div>
+                        <span
+                          className={`shrink-0 font-mono-num ${
+                            ev.dueDate <= analytics.logicalTodayIso
+                              ? "text-desk-amber"
+                              : "text-desk-mute"
+                          }`}
+                        >
+                          {ev.dueDate}
+                        </span>
+                      </li>
+                    ))}
+                </ul>
+              )}
+            </section>
 
             {/* Weekly Summary (Quiet ruled card) */}
             <section className="logbook-card p-5 space-y-3">

@@ -13,8 +13,8 @@
   --border: rgba(237, 237, 237, 0.08);
   --border-strong: rgba(237, 237, 237, 0.16);
   --ink: #ededed;
-  --secondary: #a1a1a6;
-  --mute: #85858b;
+  --secondary: #a5a5ab;
+  --mute: #8e8e95;
   --amber: #e5a038;
   --amber-soft: rgba(229, 160, 56, 0.12);
   --emerald: #4cc38a;
@@ -37,14 +37,14 @@
   --border: rgba(31, 27, 22, 0.09);
   --border-strong: rgba(31, 27, 22, 0.17);
   --ink: #1f1b16;
-  --secondary: #5e554a;
-  --mute: #766d61;
-  --amber: #b36b09;
-  --amber-soft: rgba(179, 107, 9, 0.11);
+  --secondary: #564e44;
+  --mute: #6b6257;
+  --amber: #a66106;
+  --amber-soft: rgba(166, 97, 6, 0.11);
   --emerald: #15803d;
   --emerald-soft: rgba(21, 128, 61, 0.10);
-  --danger: #dc2626;
-  --danger-soft: rgba(220, 38, 38, 0.10);
+  --danger: #b91c1c;
+  --danger-soft: rgba(185, 28, 28, 0.10);
   --btn-primary: #1f1b16;
   --btn-primary-ink: #fdfbf7;
   --graph-line: rgba(31, 27, 22, 0.055);
@@ -63,6 +63,18 @@ body {
   color: var(--ink);
   font-family: var(--font-ibm-plex-sans), system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
+  scroll-behavior: smooth;
+}
+
+h1,
+h2 {
+  text-wrap: balance;
+}
+
+button,
+[role="button"],
+a[href] {
+  cursor: pointer;
 }
 
 /* Signature graph-paper cell texture (used inside ProductiveDayCell & Logbook Matrix) */

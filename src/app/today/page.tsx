@@ -15,6 +15,7 @@ import { AppShell } from "@/components/AppShell";
 import { StudyTimerWidget } from "@/components/StudyTimerWidget";
 import { useStudyHub } from "@/context/StudyHubContext";
 import { getTasksForDay } from "@/lib/analytics";
+import { classifyTaskRevisionEligibility, DEFAULT_REVISION_SETTINGS } from "@/lib/revision";
 import { ALL_DAYS, ALL_PHASES, getDayByNumber } from "@/lib/roadmap";
 import {
   EXAM_BREAK_LABEL,
@@ -62,6 +63,15 @@ function TodayWorkspaceContent() {
       setSelectedDay(paramDay);
     }
   }, [paramDay]);
+
+  useEffect(() => {
+    if (!rescheduleModalTaskId) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setRescheduleModalTaskId(null);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [rescheduleModalTaskId]);
 
   const day = getDayByNumber(selectedDay) ?? ALL_DAYS[0];
   const phase = ALL_PHASES.find((p) => p.phaseNumber === day.phase);
@@ -240,6 +250,18 @@ function TodayWorkspaceContent() {
                       const probState = primaryLc
                         ? state.problemStates[primaryLc]
                         : undefined;
+                      const revSettings = state.settings.revision ?? DEFAULT_REVISION_SETTINGS;
+                      const eligibility = classifyTaskRevisionEligibility(
+                        seed,
+                        revSettings.includeConceptRecall
+                      );
+                      const nextRev = (state.revisionEvents ?? [])
+                        .filter(
+                          (e) =>
+                            e.status === "pending" &&
+                            (e.taskId === seed.id || e.sourceKey === eligibility.sourceKey)
+                        )
+                        .sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0];
                       const isOverdue =
                         (tState.status === "pending" ||
                           tState.status === "in_progress") &&
@@ -310,6 +332,20 @@ function TodayWorkspaceContent() {
                                   >
                                     · LC #{primaryLc} ({probState.status.replace(/_/g, " ")})
                                   </Link>
+                                )}
+                                {nextRev ? (
+                                  <Link
+                                    href="/revision"
+                                    className="text-desk-amber hover:underline"
+                                  >
+                                    · R{nextRev.revisionNumber} due {nextRev.dueDate}
+                                  </Link>
+                                ) : (
+                                  eligibility.eligible &&
+                                  revSettings.autoRevisionEnabled &&
+                                  !revSettings.pauseGeneration && (
+                                    <span className="text-desk-mute">· Auto R1–R5</span>
+                                  )
                                 )}
                               </div>
                             </div>
@@ -479,7 +515,12 @@ function TodayWorkspaceContent() {
 
       {/* Missed-Task Recovery Modal */}
       {rescheduleModalTaskId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Reschedule missed task"
+        >
           <div className="logbook-panel w-full max-w-md p-6 space-y-4">
             <h3 className="text-base font-medium text-desk-ink">
               Reschedule missed task

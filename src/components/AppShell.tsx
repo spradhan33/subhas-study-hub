@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -59,6 +59,15 @@ export function AppShell({
   } = useStudyHub();
   const [mobileOpen, setMobileOpen] = useState(false);
 
+  useEffect(() => {
+    if (!mobileOpen) return;
+    function handleKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setMobileOpen(false);
+    }
+    window.addEventListener("keydown", handleKey);
+    return () => window.removeEventListener("keydown", handleKey);
+  }, [mobileOpen]);
+
   const syncLabel =
     syncStatus === "synced_cloud"
       ? "Cloud synced"
@@ -85,6 +94,12 @@ export function AppShell({
 
   return (
     <div className="flex min-h-screen bg-desk-bg text-desk-ink">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-[8px] focus:bg-desk-btn-primary focus:px-3.5 focus:py-2 focus:text-xs focus:font-medium focus:text-desk-btn-primary-ink"
+      >
+        Skip to main content
+      </a>
       {/* Desktop Sidebar (256px, sticky viewport height) */}
       <aside className="hidden h-screen w-[256px] shrink-0 flex-col border-r border-desk-border bg-desk-sidebar lg:sticky lg:top-0 lg:flex">
         <div className="border-b border-desk-border px-4 py-4">
@@ -117,7 +132,8 @@ export function AppShell({
               <Link
                 key={item.href}
                 href={item.href}
-                className={`btn-press flex h-[34px] items-center gap-2.5 rounded-[8px] px-2.5 text-sm ${
+                aria-current={active ? "page" : undefined}
+                className={`btn-press flex h-[36px] items-center gap-2.5 rounded-[8px] px-2.5 text-sm ${
                   active
                     ? "bg-desk-elevated font-medium text-desk-ink border border-desk-border"
                     : "text-desk-secondary hover:bg-desk-surface hover:text-desk-ink"
@@ -127,12 +143,19 @@ export function AppShell({
                   <Icon
                     className={`h-4 w-4 ${active ? "text-desk-amber" : "text-desk-mute"}`}
                     strokeWidth={1.5}
+                    aria-hidden="true"
                   />
                 </span>
                 <span className="truncate">{item.label}</span>
-                {item.href === "/revision" && analytics.leetcode.pendingRevision > 0 && (
-                  <span className="ml-auto font-mono-num text-xs text-desk-mute">
-                    {analytics.leetcode.pendingRevision}
+                {item.href === "/revision" && analytics.revision.activeQueueCount > 0 && (
+                  <span
+                    className={`ml-auto font-mono-num text-xs ${
+                      analytics.revision.overdueCount + analytics.revision.dueTodayCount > 0
+                        ? "text-desk-amber font-medium"
+                        : "text-desk-mute"
+                    }`}
+                  >
+                    {analytics.revision.activeQueueCount}
                   </span>
                 )}
               </Link>
@@ -201,19 +224,23 @@ export function AppShell({
                 type="button"
                 aria-label="Close navigation menu"
                 onClick={() => setMobileOpen(false)}
-                className="flex h-10 w-10 items-center justify-center rounded-[8px] text-desk-secondary hover:text-desk-ink"
+                className="flex h-11 w-11 items-center justify-center rounded-[8px] text-desk-secondary hover:text-desk-ink"
               >
-                <X className="h-4 w-4" strokeWidth={1.5} />
+                <X className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
               </button>
             </div>
             <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-3" aria-label="Mobile navigation">
               {NAV_ITEMS.map((item) => {
                 const Icon = item.icon;
-                const active = pathname === item.href;
+                const active =
+                  item.href === "/"
+                    ? pathname === "/"
+                    : pathname === item.href || pathname.startsWith(item.href + "/");
                 return (
                   <Link
                     key={item.href}
                     href={item.href}
+                    aria-current={active ? "page" : undefined}
                     onClick={() => setMobileOpen(false)}
                     className={`flex h-11 items-center gap-3 rounded-[8px] px-3 text-sm ${
                       active
@@ -224,8 +251,14 @@ export function AppShell({
                     <Icon
                       className={`h-4 w-4 ${active ? "text-desk-amber" : "text-desk-mute"}`}
                       strokeWidth={1.5}
+                      aria-hidden="true"
                     />
                     <span>{item.label}</span>
+                    {item.href === "/revision" && analytics.revision.activeQueueCount > 0 && (
+                      <span className="ml-auto font-mono-num text-xs text-desk-amber">
+                        {analytics.revision.activeQueueCount}
+                      </span>
+                    )}
                   </Link>
                 );
               })}
@@ -280,7 +313,11 @@ export function AppShell({
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-[1320px] flex-1 px-4 py-6 sm:px-8 sm:py-8">
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="mx-auto w-full max-w-[1320px] flex-1 px-4 py-6 outline-none sm:px-8 sm:py-8"
+        >
           <div className="mb-6 space-y-1">
             <h1 className="text-2xl font-medium tracking-[-0.015em] text-desk-ink sm:text-[28px] sm:leading-[1.15]">
               {title}

@@ -8,6 +8,7 @@ import {
 } from "@/lib/roadmap";
 import { requiresRevision } from "@/lib/mastery";
 import {
+  addProductiveDays,
   daysBetweenIso,
   getLogicalTodayIso,
   getSharpenerPlannedForDate,
@@ -89,6 +90,14 @@ export interface AnalyticsSnapshot {
     independentlyMastered: number;
     aiAssisted: number;
     pendingRevision: number;
+  };
+  revision: {
+    dueTodayCount: number;
+    overdueCount: number;
+    upcomingCount: number;
+    completedCount: number;
+    activeQueueCount: number;
+    next7DaysWorkload: { date: string; count: number }[];
   };
   studyTime: {
     totalSessions: number;
@@ -450,6 +459,38 @@ export function computeAnalytics(state: StudyHubState, now = new Date()): Analyt
     todaySummary?.totalTasks ?? 0
   );
 
+  const revisionEvents = state.revisionEvents ?? [];
+  let revDueToday = 0;
+  let revOverdue = 0;
+  let revUpcoming = 0;
+  let revCompleted = 0;
+  const revCountsByDate = new Map<string, number>();
+
+  for (const ev of revisionEvents) {
+    if (ev.status === "completed") {
+      revCompleted++;
+      continue;
+    }
+    if (ev.status !== "pending") continue;
+    revCountsByDate.set(ev.dueDate, (revCountsByDate.get(ev.dueDate) ?? 0) + 1);
+    if (ev.dueDate < logicalTodayIso) revOverdue++;
+    else if (ev.dueDate === logicalTodayIso) revDueToday++;
+    else revUpcoming++;
+  }
+
+  const next7DaysWorkload: { date: string; count: number }[] = [];
+  for (let offset = 0; offset < 7; offset++) {
+    const dt =
+      offset === 0
+        ? isTodayExamBreak
+          ? "2026-12-10"
+          : logicalTodayIso
+        : addProductiveDays(logicalTodayIso, offset);
+    if (!next7DaysWorkload.some((x) => x.date === dt)) {
+      next7DaysWorkload.push({ date: dt, count: revCountsByDate.get(dt) ?? 0 });
+    }
+  }
+
   return {
     logicalTodayIso,
     currentDayNumber,
@@ -488,6 +529,14 @@ export function computeAnalytics(state: StudyHubState, now = new Date()): Analyt
       independentlyMastered: byStatus.independently_mastered,
       aiAssisted: byStatus.ai_assisted,
       pendingRevision,
+    },
+    revision: {
+      dueTodayCount: revDueToday,
+      overdueCount: revOverdue,
+      upcomingCount: revUpcoming,
+      completedCount: revCompleted,
+      activeQueueCount: revDueToday + revOverdue + revUpcoming,
+      next7DaysWorkload,
     },
     studyTime: {
       totalSessions: state.studySessions.length,

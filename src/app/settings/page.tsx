@@ -1,30 +1,75 @@
 "use client";
 
-import React, { useState } from "react";
-import { Download, Upload, AlertTriangle, CheckCircle2, Database } from "lucide-react";
+import React, { useMemo, useState } from "react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Database,
+  Download,
+  RotateCcw,
+  ShieldAlert,
+  Upload,
+} from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useStudyHub } from "@/context/StudyHubContext";
+import { DEFAULT_REVISION_INTERVALS, DEFAULT_REVISION_SETTINGS } from "@/lib/revision";
 import { StudyHubStateSchema } from "@/lib/validation";
-import type { StudyHubState } from "@/types";
+import type { ResetReport, StudyHubState } from "@/types";
 
 export default function SettingsPage() {
   const {
     state,
+    analytics,
     storageMode,
     userEmail,
     isHydrated,
     updateSettings,
+    updateRevisionSettings,
     exportFullJson,
     importFullJson,
     importLegacyNqt26Json,
+    resetRevisionSystem,
     resetAllProgress,
   } = useStudyHub();
+
+  const revSettings = state.settings.revision ?? DEFAULT_REVISION_SETTINGS;
 
   const [pendingImportObj, setPendingImportObj] = useState<unknown | null>(null);
   const [legacyText, setLegacyText] = useState("");
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [confirmReset, setConfirmReset] = useState(false);
+  const [intervalDraft, setIntervalDraft] = useState(revSettings.intervals.join(", "));
+
+  // Two-tier Reset controls state
+  const [confirmRevReset, setConfirmRevReset] = useState(false);
+  const [confirmFullReset, setConfirmFullReset] = useState(false);
+  const [fullResetTyped, setFullResetTyped] = useState("");
+  const [isResetting, setIsResetting] = useState(false);
+  const [resetReport, setResetReport] = useState<ResetReport | null>(null);
+
+  const liveResetCounts = useMemo(() => {
+    const completedTasks = Object.values(state.taskStates).filter(
+      (t) => t.status === "completed" || t.actualMinutes > 0
+    ).length;
+    const revEvents = (state.revisionEvents ?? []).length;
+    const revAttempts = Object.values(state.problemStates).reduce(
+      (sum, p) => sum + p.attempts.filter((a) => a.isRevisionAttempt).length,
+      0
+    );
+    const totalAttempts = Object.values(state.problemStates).reduce(
+      (sum, p) => sum + p.attempts.length,
+      0
+    );
+    const dailyNotesCount = Object.keys(state.dailyNotes).length;
+    return {
+      completedTasks,
+      revEvents,
+      revAttempts,
+      totalAttempts,
+      studySessions: state.studySessions.length,
+      dailyNotesCount,
+    };
+  }, [state]);
 
   function handleDownloadBackup() {
     const json = exportFullJson();
@@ -94,29 +139,64 @@ export default function SettingsPage() {
     }
   }
 
+  async function handleExecuteRevisionReset() {
+    setIsResetting(true);
+    setErrorMsg(null);
+    try {
+      const report = await resetRevisionSystem();
+      setResetReport(report);
+      setConfirmRevReset(false);
+      setStatusMsg(report.summary);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Revision reset failed.");
+    } finally {
+      setIsResetting(false);
+    }
+  }
+
+  async function handleExecuteFullReset() {
+    if (fullResetTyped.trim() !== "RESET") {
+      setErrorMsg('Please type "RESET" in uppercase to confirm resetting all learning progress.');
+      return;
+    }
+    setIsResetting(true);
+    setErrorMsg(null);
+    try {
+      const report = await resetAllProgress("RESET");
+      setResetReport(report);
+      setConfirmFullReset(false);
+      setFullResetTyped("");
+      setStatusMsg(report.summary);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Full progress reset failed.");
+    } finally {
+      setIsResetting(false);
+    }
+  }
+
   return (
     <AppShell
       title="Settings and data management"
-      subtitle="Study preferences, persistence mode, JSON backup/restore, and legacy nqt26 migration"
+      subtitle="Study preferences, spaced repetition rules, persistence mode, JSON backup, and two-tier reset controls"
     >
       <div className="max-w-4xl space-y-6">
         {statusMsg && (
           <div className="logbook-card flex items-center gap-2 border-desk-emerald/40 bg-desk-emerald-soft px-4 py-3 text-xs text-desk-emerald">
-            <CheckCircle2 className="h-4 w-4 shrink-0" strokeWidth={1.5} />
+            <CheckCircle2 className="h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
             <span>{statusMsg}</span>
           </div>
         )}
         {errorMsg && (
           <div className="logbook-card flex items-center gap-2 border-desk-danger/40 bg-desk-danger-soft px-4 py-3 text-xs text-desk-danger">
-            <AlertTriangle className="h-4 w-4 shrink-0" strokeWidth={1.5} />
+            <AlertTriangle className="h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
             <span>{errorMsg}</span>
           </div>
         )}
 
         {/* Persistence & Cloud Sync */}
-        <section className="logbook-card p-5 space-y-2 text-xs">
+        <section className="logbook-card space-y-2 p-5 text-xs">
           <div className="flex items-center gap-2 text-sm font-medium text-desk-ink">
-            <Database className="h-4 w-4 text-desk-mute" strokeWidth={1.5} />
+            <Database className="h-4 w-4 text-desk-mute" strokeWidth={1.5} aria-hidden="true" />
             <span>Persistence and cloud sync mode</span>
           </div>
           <p className="text-desk-secondary">
@@ -147,7 +227,7 @@ export default function SettingsPage() {
         </section>
 
         {/* Personal Study Preferences */}
-        <section className="logbook-panel p-5 sm:p-6 space-y-5 text-xs">
+        <section className="logbook-panel space-y-5 p-5 sm:p-6 text-xs">
           <h2 className="border-b border-desk-border pb-3 text-sm font-medium text-desk-ink">
             Personal study preferences
           </h2>
@@ -185,7 +265,7 @@ export default function SettingsPage() {
 
             <div>
               <label htmlFor="pref-rollover" className="mb-1.5 block text-desk-secondary">
-                Day rollover hour (0–8 AM)
+                Day rollover hour (0–8 AM IST)
               </label>
               <input
                 id="pref-rollover"
@@ -252,8 +332,91 @@ export default function SettingsPage() {
           </div>
         </section>
 
+        {/* Automatic Revision Engine Preferences */}
+        <section className="logbook-card space-y-4 p-5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-desk-border pb-3">
+            <h2 className="text-sm font-medium text-desk-ink">
+              Automatic spaced-repetition settings
+            </h2>
+            <span className="font-mono-num text-desk-mute">
+              {analytics.revision.activeQueueCount} pending · {analytics.revision.completedCount} completed
+            </span>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-3">
+            <label className="flex cursor-pointer items-center gap-2.5 rounded-[8px] border border-desk-border bg-desk-elevated p-3">
+              <input
+                type="checkbox"
+                checked={revSettings.autoRevisionEnabled}
+                onChange={(e) => updateRevisionSettings({ autoRevisionEnabled: e.target.checked })}
+                className="h-4 w-4 accent-[#e5a038]"
+              />
+              <span className="text-desk-ink">Auto-schedule R1–R5</span>
+            </label>
+
+            <label className="flex cursor-pointer items-center gap-2.5 rounded-[8px] border border-desk-border bg-desk-elevated p-3">
+              <input
+                type="checkbox"
+                checked={revSettings.includeConceptRecall}
+                onChange={(e) => updateRevisionSettings({ includeConceptRecall: e.target.checked })}
+                className="h-4 w-4 accent-[#e5a038]"
+              />
+              <span className="text-desk-ink">Concept-recall lessons</span>
+            </label>
+
+            <label className="flex cursor-pointer items-center gap-2.5 rounded-[8px] border border-desk-border bg-desk-elevated p-3">
+              <input
+                type="checkbox"
+                checked={revSettings.pauseGeneration}
+                onChange={(e) => updateRevisionSettings({ pauseGeneration: e.target.checked })}
+                className="h-4 w-4 accent-[#e5a038]"
+              />
+              <span className="text-desk-ink">Pause new generation</span>
+            </label>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <label htmlFor="settings-intervals" className="text-desk-secondary">
+              Intervals (productive days):
+            </label>
+            <input
+              id="settings-intervals"
+              type="text"
+              value={intervalDraft}
+              onChange={(e) => setIntervalDraft(e.target.value)}
+              className="h-9 min-w-[180px] flex-1 rounded-[8px] border border-desk-border bg-desk-elevated px-3 font-mono-num text-desk-ink"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                const nums = intervalDraft
+                  .split(/[,\s]+/)
+                  .map((s) => Number(s.trim()))
+                  .filter((n) => Number.isFinite(n) && n >= 1 && n <= 365);
+                if (nums.length > 0) {
+                  updateRevisionSettings({ intervals: nums });
+                  setStatusMsg("Revision intervals updated without touching existing revision history.");
+                }
+              }}
+              className="btn-press h-9 rounded-[8px] border border-desk-border-strong bg-desk-elevated px-3.5 font-medium text-desk-ink hover:border-desk-amber"
+            >
+              Save intervals
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setIntervalDraft(DEFAULT_REVISION_INTERVALS.join(", "));
+                updateRevisionSettings({ intervals: [...DEFAULT_REVISION_INTERVALS] });
+              }}
+              className="btn-press h-9 rounded-[8px] border border-desk-border px-3 text-desk-secondary hover:text-desk-ink"
+            >
+              Defaults
+            </button>
+          </div>
+        </section>
+
         {/* JSON Backup & Restore */}
-        <section className="logbook-card p-5 space-y-4 text-xs">
+        <section className="logbook-card space-y-4 p-5 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-desk-border pb-3">
             <h2 className="text-sm font-medium text-desk-ink">
               JSON backup and restore
@@ -273,12 +436,12 @@ export default function SettingsPage() {
               onClick={handleDownloadBackup}
               className="btn-press inline-flex h-9 items-center gap-2 rounded-[8px] bg-desk-btn-primary px-4 font-medium text-desk-btn-primary-ink disabled:opacity-50"
             >
-              <Download className="h-4 w-4" strokeWidth={1.5} />
+              <Download className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
               <span>Export all data as JSON</span>
             </button>
 
             <label className="btn-press inline-flex h-9 cursor-pointer items-center gap-2 rounded-[8px] border border-desk-border-strong bg-desk-elevated px-4 font-medium text-desk-ink hover:border-desk-amber">
-              <Upload className="h-4 w-4 text-desk-mute" strokeWidth={1.5} />
+              <Upload className="h-4 w-4 text-desk-mute" strokeWidth={1.5} aria-hidden="true" />
               <span>Import JSON backup</span>
               <input
                 type="file"
@@ -290,12 +453,12 @@ export default function SettingsPage() {
           </div>
 
           {pendingImportObj !== null && (
-            <div className="rounded-[8px] border border-desk-amber/40 bg-desk-amber-soft p-4 space-y-2.5">
+            <div className="space-y-2.5 rounded-[8px] border border-desk-amber/40 bg-desk-amber-soft p-4">
               <p className="font-medium text-desk-amber">
                 Confirm overwrite of existing records
               </p>
               <p className="text-desk-ink">
-                Importing this JSON backup will replace your current task statuses, LeetCode attempt history, Sharpener modules, and study sessions.
+                Importing this JSON backup will replace your current task statuses, revision schedules, LeetCode attempt history, Sharpener modules, and study sessions.
               </p>
               <div className="flex flex-wrap gap-2">
                 <button
@@ -318,7 +481,7 @@ export default function SettingsPage() {
         </section>
 
         {/* Legacy nqt26 HTML Migration */}
-        <section className="logbook-card p-5 space-y-3 text-xs">
+        <section className="logbook-card space-y-3 p-5 text-xs">
           <h2 className="border-b border-desk-border pb-3 text-sm font-medium text-desk-ink">
             Migrate legacy HTML tracker data (localStorage nqt26)
           </h2>
@@ -348,46 +511,169 @@ export default function SettingsPage() {
           </form>
         </section>
 
-        {/* Danger Zone */}
-        <section className="logbook-card border-desk-danger/30 p-5 space-y-3 text-xs">
-          <h2 className="text-sm font-medium text-desk-danger">Reset progress</h2>
-          <p className="text-desk-secondary">
-            Resets tasks, study sessions, and custom Sharpener modules back to the clean initial seed while keeping the 11 pre-seeded AI-assisted LeetCode problems.
-          </p>
-          {!confirmReset ? (
+        {/* Two-Tier Reset Controls */}
+        <section
+          id="reset-controls"
+          className="logbook-panel space-y-5 border-desk-danger/30 p-5 sm:p-6 text-xs"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-desk-border pb-3">
+            <div className="flex items-center gap-2 text-sm font-medium text-desk-danger">
+              <ShieldAlert className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+              <span>Reset controls</span>
+            </div>
             <button
               type="button"
-              onClick={() => setConfirmReset(true)}
-              className="btn-press h-9 rounded-[8px] border border-desk-danger/40 px-3.5 text-desk-danger hover:bg-desk-danger-soft"
+              disabled={!isHydrated}
+              onClick={handleDownloadBackup}
+              className="btn-press inline-flex h-8 items-center gap-1.5 rounded-[8px] border border-desk-border-strong bg-desk-elevated px-3 font-medium text-desk-ink hover:border-desk-amber"
             >
-              Reset all progress
+              <Download className="h-3.5 w-3.5 text-desk-amber" strokeWidth={1.5} aria-hidden="true" />
+              <span>Download safety JSON backup first</span>
             </button>
-          ) : (
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  resetAllProgress();
-                  setConfirmReset(false);
-                  setStatusMsg("Reset completed cleanly.");
-                }}
-                className="h-9 rounded-[8px] bg-desk-danger px-4 font-medium text-white"
-              >
-                Confirm reset
-              </button>
-              <button
-                type="button"
-                onClick={() => setConfirmReset(false)}
-                className="h-9 rounded-[8px] border border-desk-border px-3.5 text-desk-ink"
-              >
-                Cancel
-              </button>
+          </div>
+
+          {resetReport && (
+            <div className="rounded-[8px] border border-desk-emerald/40 bg-desk-emerald-soft p-4 space-y-1.5 text-desk-ink">
+              <div className="font-medium text-desk-emerald">
+                Reset verification report ({resetReport.mode === "revision_only" ? "Option A: Revision System Only" : "Option B: Full Learning Progress"})
+              </div>
+              <p className="text-xs text-desk-secondary">{resetReport.summary}</p>
+              <div className="font-mono-num text-[11px] text-desk-mute">
+                Backend: {resetReport.backendMode === "supabase" ? "Supabase PostgreSQL" : "Local file DB"} · Verified sync match: {resetReport.verifiedRemoteMatch ? "Yes" : "Pending"} · Executed: {resetReport.executedAt.slice(0, 19).replace("T", " ")}
+              </div>
             </div>
           )}
+
+          {/* Option A: Reset Revision System Only */}
+          <div className="logbook-card-elevated space-y-3 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-medium text-desk-ink">
+                Option A — Reset revision system only
+              </h3>
+              <span className="font-mono-num text-[11px] text-desk-amber">
+                {liveResetCounts.revEvents} events · {liveResetCounts.revAttempts} revision tries
+              </span>
+            </div>
+            <p className="leading-relaxed text-desk-secondary">
+              Clears generated pending/completed revision schedules, revision-specific attempt logs, due dates, stars, and orphaned revision records.{" "}
+              <span className="font-medium text-desk-ink">
+                Preserves all {liveResetCounts.completedTasks} task completions, genuine LeetCode mastery, and your Sharpener modules.
+              </span>
+            </p>
+            {!confirmRevReset ? (
+              <button
+                type="button"
+                disabled={isResetting}
+                onClick={() => {
+                  setConfirmRevReset(true);
+                  setConfirmFullReset(false);
+                }}
+                className="btn-press inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-desk-amber/50 bg-desk-amber-soft px-3.5 font-medium text-desk-amber"
+              >
+                <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
+                <span>Reset revision system only</span>
+              </button>
+            ) : (
+              <div className="space-y-3 rounded-[8px] border border-desk-amber/40 bg-desk-bg p-3.5">
+                <p className="font-medium text-desk-ink">
+                  Confirm clearing {liveResetCounts.revEvents} revision schedules and {liveResetCounts.revAttempts} revision-only attempts?
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={isResetting}
+                    onClick={handleExecuteRevisionReset}
+                    className="btn-press h-8 rounded-[8px] bg-desk-amber px-3.5 font-medium text-black disabled:opacity-50"
+                  >
+                    {isResetting ? "Resetting..." : "Confirm revision reset"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmRevReset(false)}
+                    className="h-8 rounded-[8px] border border-desk-border px-3.5 text-desk-ink"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Option B: Reset All Learning Progress */}
+          <div className="logbook-card-elevated space-y-3 border-desk-danger/30 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-medium text-desk-danger">
+                Option B — Reset all learning progress
+              </h3>
+              <span className="font-mono-num text-[11px] text-desk-mute">
+                {liveResetCounts.completedTasks} tasks · {liveResetCounts.totalAttempts} attempts · {liveResetCounts.studySessions} sessions
+              </span>
+            </div>
+            <ul className="list-disc space-y-1 pl-4 text-desk-secondary">
+              <li>
+                Clears all completed DSA task states ({liveResetCounts.completedTasks}), automatic revision schedules ({liveResetCounts.revEvents}), LeetCode user attempts ({liveResetCounts.totalAttempts}), study timer sessions ({liveResetCounts.studySessions}), and personal daily notes / error logs ({liveResetCounts.dailyNotesCount}).
+              </li>
+              <li>
+                Restores the 75-day curriculum, 6 phases, your Sharpener module/lesson definitions (with progress reset to pending), and all 11 baseline AI-assisted LeetCode records (#7, #9, #1281, #2520, #412, #509, #326, #118, #119, #1572, #1295).
+              </li>
+              <li>
+                Does not delete your account, authentication credentials, or database tables.
+              </li>
+            </ul>
+
+            {!confirmFullReset ? (
+              <button
+                type="button"
+                disabled={isResetting}
+                onClick={() => {
+                  setConfirmFullReset(true);
+                  setConfirmRevReset(false);
+                  setFullResetTyped("");
+                }}
+                className="btn-press h-9 rounded-[8px] border border-desk-danger/40 px-3.5 font-medium text-desk-danger hover:bg-desk-danger-soft"
+              >
+                Reset all learning progress
+              </button>
+            ) : (
+              <div className="space-y-3 rounded-[8px] border border-desk-danger/40 bg-desk-bg p-4">
+                <label htmlFor="full-reset-confirm" className="block font-medium text-desk-ink">
+                  Type <span className="font-mono-num text-desk-danger">RESET</span> to confirm atomic reset across app and backend:
+                </label>
+                <input
+                  id="full-reset-confirm"
+                  type="text"
+                  value={fullResetTyped}
+                  onChange={(e) => setFullResetTyped(e.target.value)}
+                  placeholder="Type RESET"
+                  className="h-9 w-full max-w-xs rounded-[8px] border border-desk-danger/50 bg-desk-elevated px-3 font-mono-num text-desk-ink"
+                />
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={isResetting || fullResetTyped.trim() !== "RESET"}
+                    onClick={handleExecuteFullReset}
+                    className="btn-press h-9 rounded-[8px] bg-desk-danger px-4 font-medium text-white disabled:opacity-40"
+                  >
+                    {isResetting ? "Resetting & verifying..." : "Execute full reset"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmFullReset(false);
+                      setFullResetTyped("");
+                    }}
+                    className="h-9 rounded-[8px] border border-desk-border px-3.5 text-desk-ink"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </section>
 
         <footer className="pb-4 text-xs text-desk-mute">
-          Design system refined with{" "}
+          Design intelligence via UI/UX Pro Max, Taste Skill (redesign-existing-projects), and{" "}
           <a
             href="https://github.com/heydamir/unslop"
             target="_blank"

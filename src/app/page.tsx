@@ -50,8 +50,8 @@ export default function PersonalHomePage() {
       href: "/revision",
       icon: RotateCcw,
       title: "Revision center",
-      detail: "AI-assisted, starred, and failed attempts scheduled for independent re-solve",
-      meta: `${analytics.leetcode.pendingRevision} queued`,
+      detail: "Spaced repetition (1, 3, 7, 14, 30d), AI-assisted queue, and 2-solve mastery",
+      meta: `${analytics.revision.activeQueueCount} scheduled`,
     },
     {
       href: "/sharpener",
@@ -218,10 +218,10 @@ export default function PersonalHomePage() {
               <div>
                 <div className="text-xs text-desk-mute">Revision queue</div>
                 <div className="mt-1 font-mono-num text-2xl font-medium text-desk-amber">
-                  {analytics.leetcode.pendingRevision}
+                  {analytics.revision.activeQueueCount}
                 </div>
                 <div className="font-mono-num text-xs text-desk-mute">
-                  {analytics.leetcode.aiAssisted} AI-assisted
+                  {analytics.revision.dueTodayCount + analytics.revision.overdueCount} due · {analytics.leetcode.aiAssisted} AI
                 </div>
               </div>
             </div>

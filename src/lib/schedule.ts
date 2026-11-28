@@ -37,16 +37,63 @@ export function computeProductiveDates(totalDays = 75): string[] {
   return dates;
 }
 
+export const STUDY_TIMEZONE = "Asia/Kolkata";
+
+const IST_DATE_FORMATTER = new Intl.DateTimeFormat("en-CA", {
+  timeZone: STUDY_TIMEZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
 /**
- * Returns the logical study date YYYY-MM-DD using the user's rollover hour (default 4 AM).
- * Before 4:00 AM, the study day belongs to the previous calendar day.
+ * Returns the logical study date YYYY-MM-DD in Asia/Kolkata using the user's rollover hour (default 4 AM).
+ * Before 4:00 AM IST, the logical study day still belongs to the previous calendar day.
  */
 export function getLogicalTodayIso(rolloverHour = 4, now = new Date()): string {
   const shifted = new Date(now.getTime() - rolloverHour * 3600 * 1000);
-  const year = shifted.getFullYear();
-  const month = String(shifted.getMonth() + 1).padStart(2, "0");
-  const day = String(shifted.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+  return IST_DATE_FORMATTER.format(shifted);
+}
+
+/**
+ * Adds a signed number of calendar days to a YYYY-MM-DD string using UTC-noon arithmetic.
+ */
+export function addCalendarDaysIso(isoDate: string, days: number): string {
+  const dt = new Date(`${isoDate}T12:00:00Z`);
+  dt.setUTCDate(dt.getUTCDate() + days);
+  return dt.toISOString().slice(0, 10);
+}
+
+/**
+ * Normalizes any calendar date outside the 3-9 Dec 2026 college examination break.
+ */
+export function nextValidProductiveDate(isoDate: string): string {
+  let cursor = isoDate;
+  while (isExamBreakDate(cursor)) {
+    cursor = addCalendarDaysIso(cursor, 1);
+  }
+  return cursor;
+}
+
+/**
+ * Advances `productiveOffset` productive study days after `baseIso`:
+ * - Never lands inside the 3-9 Dec 2026 examination break.
+ * - Counts valid calendar study dates both inside Days 1-75 and continuously beyond Day 75.
+ */
+export function addProductiveDays(baseIso: string, productiveOffset: number): string {
+  const steps = Math.max(0, Math.round(productiveOffset));
+  let cursor = baseIso;
+  if (steps === 0) {
+    return nextValidProductiveDate(cursor);
+  }
+  let remaining = steps;
+  while (remaining > 0) {
+    cursor = addCalendarDaysIso(cursor, 1);
+    if (!isExamBreakDate(cursor)) {
+      remaining--;
+    }
+  }
+  return cursor;
 }
 
 export function formatReadableDate(

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useMemo, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useState } from "react";
 import { ExternalLink, History, PlusCircle, Search, Star } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
@@ -33,6 +33,15 @@ function LeetCodeContent() {
   const [assistanceLevel, setAssistanceLevel] = useState<AssistanceLevel>("none");
   const [timeSpent, setTimeSpent] = useState<number>(25);
   const [notes, setNotes] = useState<string>("");
+
+  useEffect(() => {
+    if (activeLc === null) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setActiveLc(null);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [activeLc]);
 
   const topics = useMemo(
     () => Array.from(new Set(ALL_PROBLEMS.map((p) => p.topic))).sort(),
@@ -405,7 +414,12 @@ function LeetCodeContent() {
 
       {/* Attempt Logger & History Modal */}
       {activeProblem && activeEval && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Log attempt for LC #${activeProblem.leetcodeNumber}`}
+        >
           <div className="logbook-panel max-h-[90vh] w-full max-w-lg overflow-y-auto p-6 space-y-4">
             <div className="flex items-start justify-between border-b border-desk-border pb-3">
               <div>
