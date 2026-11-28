@@ -1,0 +1,160 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root,
+:root[data-theme="dark"] {
+  --font-ibm-plex-sans: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+  --font-ibm-plex-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --sidebar: #0f0f10;
+  --bg: #141415;
+  --surface: #19191b;
+  --elevated: #232325;
+  --border: rgba(237, 237, 237, 0.08);
+  --border-strong: rgba(237, 237, 237, 0.16);
+  --ink: #ededed;
+  --secondary: #a1a1a6;
+  --mute: #85858b;
+  --amber: #e5a038;
+  --amber-soft: rgba(229, 160, 56, 0.12);
+  --emerald: #4cc38a;
+  --emerald-soft: rgba(76, 195, 138, 0.12);
+  --danger: #e5484d;
+  --danger-soft: rgba(229, 72, 77, 0.12);
+  --btn-primary: #ededed;
+  --btn-primary-ink: #141415;
+  --graph-line: rgba(237, 237, 237, 0.045);
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  --font-ibm-plex-sans: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+  --font-ibm-plex-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --sidebar: #efe9df;
+  --bg: #f7f4ee;
+  --surface: #fdfbf7;
+  --elevated: #efe9df;
+  --border: rgba(31, 27, 22, 0.09);
+  --border-strong: rgba(31, 27, 22, 0.17);
+  --ink: #1f1b16;
+  --secondary: #5e554a;
+  --mute: #766d61;
+  --amber: #b36b09;
+  --amber-soft: rgba(179, 107, 9, 0.11);
+  --emerald: #15803d;
+  --emerald-soft: rgba(21, 128, 61, 0.10);
+  --danger: #dc2626;
+  --danger-soft: rgba(220, 38, 38, 0.10);
+  --btn-primary: #1f1b16;
+  --btn-primary-ink: #fdfbf7;
+  --graph-line: rgba(31, 27, 22, 0.055);
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-ibm-plex-sans), system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Signature graph-paper cell texture (used inside ProductiveDayCell & Logbook Matrix) */
+.bg-graph-cell {
+  background-image:
+    linear-gradient(to right, var(--graph-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--graph-line) 1px, transparent 1px);
+  background-size: 8px 8px;
+}
+
+.bg-exam-hatch {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 4px,
+    var(--border-strong) 4px,
+    var(--border-strong) 5px
+  );
+}
+
+.font-mono-num {
+  font-family: var(--font-ibm-plex-mono), ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Unslop surface primitives: nested radii (panel 16px, card 12px, control 8px) + hairlines */
+.logbook-panel {
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+}
+
+.logbook-card {
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.logbook-card-elevated {
+  background-color: var(--elevated);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+:root[data-theme="light"] .logbook-panel,
+:root[data-theme="light"] .logbook-card {
+  box-shadow: 0 1px 2px rgba(31, 27, 22, 0.04);
+}
+
+/* Accessible focus rings */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+
+/* Subtle interactive motion */
+.btn-press {
+  transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.btn-press:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--bg);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 4px;
+}

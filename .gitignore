@@ -1,0 +1,25 @@
+node_modules
+.next
+out
+.vercel
+
+# Secrets & environment variables (never commit real keys)
+.env
+.env.local
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Local database, private backups & exports
+.data/
+*.db
+*.sqlite
+backups/
+*-backup-*.json
+
+# Build & test outputs
+*.tsbuildinfo
+next-env.d.ts
+playwright-report
+test-results

@@ -1,0 +1,168 @@
+import { z } from "zod";
+
+export const TaskStatusSchema = z.enum([
+  "pending",
+  "in_progress",
+  "completed",
+  "skipped",
+  "rescheduled",
+]);
+
+export const AssistanceLevelSchema = z.enum([
+  "none",
+  "hint",
+  "ai_assisted",
+  "solution_viewed",
+]);
+
+export const AttemptResultSchema = z.enum(["accepted", "partial", "failed"]);
+
+export const LeetCodeStatusSchema = z.enum([
+  "not_started",
+  "attempted",
+  "ai_assisted",
+  "accepted_independently",
+  "independently_mastered",
+  "needs_revision",
+]);
+
+export const ProblemAttemptSchema = z.object({
+  id: z.string().min(1),
+  leetcodeNumber: z.number().int().positive(),
+  attemptDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  createdAt: z.string().min(1),
+  result: AttemptResultSchema,
+  assistanceLevel: AssistanceLevelSchema,
+  timeSpentMinutes: z.number().int().min(0).max(600),
+  notes: z.string().max(4000),
+});
+
+export const TaskStateRecordSchema = z.object({
+  taskId: z.string().min(1),
+  status: TaskStatusSchema,
+  assignedDayNumber: z.number().int().min(1).max(75),
+  assignedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  originalDayNumber: z.number().int().min(1).max(75),
+  originalDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  rescheduleReason: z.string().nullable(),
+  actualMinutes: z.number().int().min(0).max(1440),
+  updatedAt: z.string().min(1),
+});
+
+export const LeetCodeProblemStateSchema = z.object({
+  leetcodeNumber: z.number().int().positive(),
+  status: LeetCodeStatusSchema,
+  starred: z.boolean(),
+  scheduledRevisionDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+  lastAttemptDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+  attempts: z.array(ProblemAttemptSchema),
+});
+
+export const SharpenerLessonSchema = z.object({
+  id: z.string().min(1),
+  moduleId: z.string().min(1),
+  title: z.string().min(1).max(300),
+  resourceUrl: z.string().max(1000),
+  estimatedMinutes: z.number().int().min(5).max(600),
+  actualMinutes: z.number().int().min(0).max(1200),
+  status: TaskStatusSchema,
+  scheduledDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+  notes: z.string().max(4000),
+  updatedAt: z.string().min(1),
+});
+
+export const SharpenerAssignmentSchema = z.object({
+  id: z.string().min(1),
+  moduleId: z.string().min(1),
+  title: z.string().min(1).max(300),
+  kind: z.enum(["assignment", "project"]),
+  resourceUrl: z.string().max(1000),
+  dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+  estimatedMinutes: z.number().int().min(5).max(2000),
+  actualMinutes: z.number().int().min(0).max(3000),
+  status: TaskStatusSchema,
+  notes: z.string().max(4000),
+  updatedAt: z.string().min(1),
+});
+
+export const SharpenerModuleSchema = z.object({
+  id: z.string().min(1),
+  title: z.string().min(1).max(200),
+  description: z.string().max(1000),
+  orderIndex: z.number().int().min(0),
+  createdAt: z.string().min(1),
+  lessons: z.array(SharpenerLessonSchema),
+  assignments: z.array(SharpenerAssignmentSchema),
+});
+
+export const StudySessionSchema = z.object({
+  id: z.string().min(1),
+  track: z.enum(["java_dsa", "sharpener_ds"]),
+  taskId: z.string().nullable(),
+  taskTitle: z.string().nullable(),
+  dayNumber: z.number().int().min(1).max(75).nullable(),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  startedAt: z.string().min(1),
+  endedAt: z.string().min(1),
+  durationMinutes: z.number().int().min(1).max(720),
+  mode: z.enum(["pomodoro", "custom", "stopwatch"]),
+  notes: z.string().max(2000),
+});
+
+export const DailyNoteSchema = z.object({
+  dayNumber: z.number().int().min(1).max(75),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  content: z.string().max(8000),
+  errorLog: z.string().max(8000),
+  updatedAt: z.string().min(1),
+});
+
+export const CalendarOverrideSchema = z.object({
+  id: z.string().min(1),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  title: z.string().min(1).max(200),
+  track: z.enum(["java_dsa", "sharpener_ds", "review", "note"]),
+  plannedMinutes: z.number().int().min(0).max(600),
+  notes: z.string().max(2000),
+});
+
+export const UserSettingsSchema = z.object({
+  ownerName: z.string().min(1).max(80),
+  targetExam: z.string().min(1).max(120),
+  theme: z.enum(["dark", "light"]),
+  rolloverHour: z.number().int().min(0).max(8),
+  dailyDsaHoursTarget: z.number().min(0.5).max(16),
+  sharpenerWeeklyTargetHours: z.number().min(0).max(40),
+  pomodoroWorkMinutes: z.number().int().min(5).max(180),
+  pomodoroBreakMinutes: z.number().int().min(1).max(60),
+  backupReminderEnabled: z.boolean(),
+  lastBackupExportAt: z.string().nullable(),
+  sharpenerSchedule: z.record(
+    z.object({
+      label: z.string().min(1).max(120),
+      plannedMinutes: z.number().int().min(0).max(480),
+      enabled: z.boolean(),
+    })
+  ),
+});
+
+export const StudyHubStateSchema = z.object({
+  version: z.number().int().min(1),
+  ownerId: z.string().min(1),
+  updatedAt: z.string().min(1),
+  settings: UserSettingsSchema,
+  taskStates: z.record(TaskStateRecordSchema),
+  problemStates: z.record(LeetCodeProblemStateSchema),
+  sharpenerModules: z.array(SharpenerModuleSchema),
+  studySessions: z.array(StudySessionSchema),
+  dailyNotes: z.record(DailyNoteSchema),
+  calendarOverrides: z.array(CalendarOverrideSchema),
+});
+
+export const LegacyNqt26Schema = z.object({
+  c: z.record(z.union([z.number(), z.boolean()])).optional(),
+  n: z.record(z.string()).optional(),
+  s: z.record(z.union([z.number(), z.boolean()])).optional(),
+  r: z.record(z.union([z.number(), z.boolean()])).optional(),
+  seed: z.union([z.number(), z.boolean()]).optional(),
+});

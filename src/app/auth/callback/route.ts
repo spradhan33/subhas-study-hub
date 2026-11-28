@@ -1,0 +1,26 @@
+import { NextResponse } from "next/server";
+import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { getOwnerEmail } from "@/lib/supabase/config";
+
+export async function GET(request: Request) {
+  const { searchParams, origin } = new URL(request.url);
+  const code = searchParams.get("code");
+  const next = searchParams.get("next") ?? "/dashboard";
+
+  if (code) {
+    const supabase = await createServerSupabaseClient();
+    if (supabase) {
+      const { data, error } = await supabase.auth.exchangeCodeForSession(code);
+      if (!error && data.user) {
+        const ownerEmail = getOwnerEmail();
+        if (ownerEmail && data.user.email?.toLowerCase() !== ownerEmail) {
+          await supabase.auth.signOut();
+          return NextResponse.redirect(`${origin}/login?error=unauthorized_email`);
+        }
+        return NextResponse.redirect(`${origin}${next}`);
+      }
+    }
+  }
+
+  return NextResponse.redirect(`${origin}/login?error=auth_callback_failed`);
+}
