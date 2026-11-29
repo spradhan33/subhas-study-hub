@@ -294,7 +294,11 @@ export function AppShell({
               <Menu className="h-4 w-4" strokeWidth={1.5} />
             </button>
             <span className="truncate font-mono-num text-xs text-desk-mute">
-              Day {analytics.currentDayNumber} of 75 · {analytics.daysRemainingToEnd} days left after today ({analytics.daysRemainingToEnd + 1} calendar dates incl. today)
+              Day {analytics.currentDayNumber} of 75 ·{" "}
+              <span className="sm:hidden">{analytics.daysRemainingToEnd}d left</span>
+              <span className="hidden sm:inline">
+                {analytics.daysRemainingToEnd} days left after today ({analytics.daysRemainingToEnd + 1} calendar dates incl. today)
+              </span>
             </span>
           </div>
 

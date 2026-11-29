@@ -6,7 +6,6 @@ import { useRouter, useSearchParams } from "next/navigation";
 import {
   ChevronLeft,
   ChevronRight,
-  CalendarClock,
   Copy,
   Check,
   Star,
@@ -171,35 +170,47 @@ function TodayWorkspaceContent() {
     >
       <div className="space-y-6">
         {/* Clean Day Switcher Bar */}
-        <div className="logbook-card flex flex-wrap items-center justify-between gap-3 p-4">
-          <button
-            type="button"
-            disabled={day.dayNumber <= 1}
-            onClick={() => goToDay(day.dayNumber - 1)}
-            className="btn-press inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-desk-border bg-desk-elevated px-3 text-xs font-medium text-desk-ink disabled:opacity-40 hover:border-desk-border-strong"
-          >
-            <ChevronLeft className="h-4 w-4 text-desk-mute" strokeWidth={1.5} />
-            <span>Previous day</span>
-          </button>
-
-          <div className="text-center">
-            <div className="font-mono-num text-xs font-medium text-desk-amber">
-              Day {day.dayNumber} — Progress: {daySummary?.completedTasks ?? 0}/{tasks.length} completed ({daySummary?.completionPct ?? 0}%)
+        <div className="logbook-card p-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <div className="font-mono-num text-xs font-medium text-desk-ink">
+                Day {day.dayNumber}{" "}
+                <span className="text-desk-amber">
+                  · {daySummary?.completedTasks ?? 0}/{tasks.length} done ({daySummary?.completionPct ?? 0}%)
+                </span>
+              </div>
+              <div className="mt-1 font-mono-num text-xs text-desk-mute">
+                Est. {((daySummary?.plannedMinutes ?? 0) / 60).toFixed(1)}h · Logged {daySummary?.actualMinutes ?? 0}m
+              </div>
             </div>
-            <div className="mt-1 font-mono-num text-xs text-desk-mute">
-              Est. {((daySummary?.plannedMinutes ?? 0) / 60).toFixed(1)}h · Logged {daySummary?.actualMinutes ?? 0}m
+
+            <div className="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                disabled={day.dayNumber <= 1}
+                onClick={() => goToDay(day.dayNumber - 1)}
+                className="btn-press inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-[8px] border border-desk-border bg-desk-elevated px-3 text-xs font-medium text-desk-ink disabled:opacity-40 hover:border-desk-border-strong sm:flex-initial"
+              >
+                <ChevronLeft className="h-4 w-4 text-desk-mute" strokeWidth={1.5} />
+                <span>Previous day</span>
+              </button>
+              <button
+                type="button"
+                disabled={day.dayNumber >= 75}
+                onClick={() => goToDay(day.dayNumber + 1)}
+                className="btn-press inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-[8px] border border-desk-border bg-desk-elevated px-3 text-xs font-medium text-desk-ink disabled:opacity-40 hover:border-desk-border-strong sm:flex-initial"
+              >
+                <span>Next day</span>
+                <ChevronRight className="h-4 w-4 text-desk-mute" strokeWidth={1.5} />
+              </button>
             </div>
           </div>
-
-          <button
-            type="button"
-            disabled={day.dayNumber >= 75}
-            onClick={() => goToDay(day.dayNumber + 1)}
-            className="btn-press inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-desk-border bg-desk-elevated px-3 text-xs font-medium text-desk-ink disabled:opacity-40 hover:border-desk-border-strong"
-          >
-            <span>Next day</span>
-            <ChevronRight className="h-4 w-4 text-desk-mute" strokeWidth={1.5} />
-          </button>
+          <div className="mt-3 h-0.5 w-full overflow-hidden rounded-full bg-desk-border">
+            <div
+              className="h-full bg-desk-amber transition-all duration-200"
+              style={{ width: `${daySummary?.completionPct ?? 0}%` }}
+            />
+          </div>
         </div>
 
         {(day.dayNumber === 5 || day.dayNumber === 6) && (
@@ -274,10 +285,12 @@ function TodayWorkspaceContent() {
                         probState?.status === "independently_mastered" ||
                         probState?.status === "accepted_independently"
                           ? "text-desk-emerald"
-                          : probState?.status === "ai_assisted" ||
-                              probState?.status === "needs_revision"
+                          : probState?.status === "needs_revision"
                             ? "text-desk-amber"
                             : "text-desk-secondary";
+                      const isRevDueNow = nextRev
+                        ? nextRev.dueDate <= analytics.logicalTodayIso
+                        : false;
 
                       return (
                         <div
@@ -295,7 +308,7 @@ function TodayWorkspaceContent() {
                                   e.target.checked ? "completed" : "pending"
                                 )
                               }
-                              className="mt-1 h-4 w-4 shrink-0 accent-[#e5a038]"
+                              className="mt-1 h-4 w-4 shrink-0 accent-[var(--amber)]"
                             />
 
                             <div className="min-w-0 flex-1">
@@ -336,7 +349,9 @@ function TodayWorkspaceContent() {
                                 {nextRev ? (
                                   <Link
                                     href="/revision"
-                                    className="text-desk-amber hover:underline"
+                                    className={`${
+                                      isRevDueNow ? "text-desk-amber" : "text-desk-secondary"
+                                    } hover:underline`}
                                   >
                                     · R{nextRev.revisionNumber} due {nextRev.dueDate}
                                   </Link>
@@ -351,7 +366,7 @@ function TodayWorkspaceContent() {
                             </div>
                           </div>
 
-                          {/* Controls sit cleanly inline on desktop and tucked cleanly below on 390px mobile */}
+                          {/* Controls sit cleanly inline on desktop and aligned under title on mobile */}
                           <div className="flex shrink-0 items-center gap-1.5 pl-7 sm:pl-0">
                             {primaryLc && (
                               <button
@@ -392,16 +407,6 @@ function TodayWorkspaceContent() {
                               <option value="skipped">Skipped</option>
                               <option value="rescheduled">Reschedule…</option>
                             </select>
-
-                            <button
-                              type="button"
-                              aria-label={`Reschedule ${seed.title}`}
-                              title="Move to another productive day"
-                              onClick={() => openReschedule(seed.id)}
-                              className="btn-press flex h-8 w-8 items-center justify-center rounded-[8px] border border-desk-border text-desk-mute hover:border-desk-border-strong hover:text-desk-ink"
-                            >
-                              <CalendarClock className="h-4 w-4" strokeWidth={1.5} />
-                            </button>
                           </div>
                         </div>
                       );
@@ -600,7 +605,15 @@ function TodayWorkspaceContent() {
 
 export default function TodayPage() {
   return (
-    <Suspense fallback={<div className="p-6 text-sm text-desk-mute">Loading workspace…</div>}>
+    <Suspense
+      fallback={
+        <div className="mx-auto max-w-[1320px] px-4 py-8 sm:px-8">
+          <div className="logbook-card p-5 font-mono-num text-xs text-desk-mute">
+            Loading Day workspace…
+          </div>
+        </div>
+      }
+    >
       <TodayWorkspaceContent />
     </Suspense>
   );

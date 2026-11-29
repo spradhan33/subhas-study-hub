@@ -89,7 +89,7 @@ export function StudyTimerWidget({
   }
 
   return (
-    <div className="logbook-card p-5">
+    <div className={`logbook-card ${compact ? "p-4" : "p-5"}`}>
       <div className="flex items-center justify-between border-b border-desk-border pb-3">
         <h3 className="text-sm font-medium text-desk-ink">Study session timer</h3>
         <span className="font-mono-num text-xs text-desk-mute">
@@ -114,7 +114,7 @@ export function StudyTimerWidget({
         </div>
 
         {!isRunningOrPaused && (
-          <div className={`grid gap-3 ${compact ? "grid-cols-1" : "grid-cols-1 xl:grid-cols-2"}`}>
+          <div className="grid grid-cols-1 gap-3">
             <div className="min-w-0">
               <label
                 htmlFor="timer-track"
@@ -140,7 +140,7 @@ export function StudyTimerWidget({
               <label className="mb-1.5 block text-xs text-desk-secondary">
                 Session preset
               </label>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex items-center gap-1.5">
                 {[
                   { label: "25m", mode: "pomodoro" as const, mins: 25 },
                   { label: "50m", mode: "pomodoro" as const, mins: 50 },
@@ -177,12 +177,12 @@ export function StudyTimerWidget({
                     setSelectedMode("custom");
                     setCustomMinutes(Math.max(5, Math.min(240, Number(e.target.value) || 25)));
                   }}
-                  className="h-9 w-14 rounded-[8px] border border-desk-border bg-desk-elevated px-2 text-center font-mono-num text-xs text-desk-ink"
+                  className="h-9 w-16 shrink-0 rounded-[8px] border border-desk-border bg-desk-elevated px-2 text-center font-mono-num text-xs text-desk-ink"
                 />
               </div>
             </div>
 
-            <div className="min-w-0 xl:col-span-2">
+            <div className="min-w-0">
               <label
                 htmlFor="timer-task"
                 className="mb-1.5 block text-xs text-desk-secondary"
