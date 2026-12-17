@@ -3,19 +3,19 @@ import {
   ALL_PHASES,
   ALL_PROBLEMS,
   ALL_TASKS,
-  getDayByNumber,
   resolveCurrentDayNumber,
 } from "@/lib/roadmap";
 import { requiresRevision } from "@/lib/mastery";
+import { getEffectiveScheduleMeta } from "@/lib/reschedule";
 import {
   addProductiveDays,
   daysBetweenIso,
   getLogicalTodayIso,
   getSharpenerPlannedForDate,
   isExamBreakDate,
-  ROADMAP_END_DATE,
 } from "@/lib/schedule";
 import type {
+  Difficulty,
   LeetCodeStatus,
   RoadmapTaskSeed,
   StudyHubState,
@@ -43,13 +43,28 @@ export interface DayProgressSummary {
   completionPct: number;
   plannedMinutes: number;
   actualMinutes: number;
+  isMissed: boolean;
 }
 
 export interface AnalyticsSnapshot {
   logicalTodayIso: string;
   currentDayNumber: number;
+  effectiveStartDate: string;
+  effectiveEndDate: string;
   isTodayExamBreak: boolean;
+  isTodayMissed: boolean;
   daysRemainingToEnd: number;
+  consistency: {
+    plannedDaysTotal: number;
+    plannedDaysToDate: number;
+    completedDays: number;
+    missedDays: number;
+    remainingDays: number;
+    currentStreak: number;
+    longestStreak: number;
+    weeklyConsistencyPct: number;
+    overallRoadmapPct: number;
+  };
   overallDsa: {
     totalTasks: number;
     completedTasks: number;
@@ -90,6 +105,9 @@ export interface AnalyticsSnapshot {
     independentlyMastered: number;
     aiAssisted: number;
     pendingRevision: number;
+    completionPct: number;
+    byDifficulty: Record<Difficulty, { total: number; solved: number }>;
+    dailySolveTrend: { date: string; count: number }[];
   };
   revision: {
     dueTodayCount: number;
@@ -142,19 +160,22 @@ export interface AnalyticsSnapshot {
     date: string;
     dayNumber: number | null;
     isExamBreak: boolean;
+    isMissed: boolean;
+    missedReason: string | null;
     completionPct: number;
     studyMinutes: number;
   }[];
 }
 
 export function getTasksForDay(state: StudyHubState, dayNumber: number): TaskWithState[] {
+  const { dayDates } = getEffectiveScheduleMeta(state);
   const result: TaskWithState[] = [];
   for (const seed of ALL_TASKS) {
     const rec = state.taskStates[seed.id] ?? {
       taskId: seed.id,
       status: "pending",
       assignedDayNumber: seed.currentDayNumber,
-      assignedDate: seed.currentDate,
+      assignedDate: dayDates[seed.currentDayNumber] ?? seed.currentDate,
       originalDayNumber: seed.originalDayNumber,
       originalDate: seed.originalDate,
       rescheduleReason: seed.rescheduleReason,
@@ -174,9 +195,11 @@ export function getTasksForDay(state: StudyHubState, dayNumber: number): TaskWit
 
 export function computeAnalytics(state: StudyHubState, now = new Date()): AnalyticsSnapshot {
   const logicalTodayIso = getLogicalTodayIso(state.settings.rolloverHour, now);
-  const currentDayNumber = resolveCurrentDayNumber(logicalTodayIso);
+  const scheduleMeta = getEffectiveScheduleMeta(state);
+  const currentDayNumber = resolveCurrentDayNumber(logicalTodayIso, scheduleMeta.dayDates);
   const isTodayExamBreak = isExamBreakDate(logicalTodayIso);
-  const daysRemainingToEnd = Math.max(0, daysBetweenIso(logicalTodayIso, ROADMAP_END_DATE));
+  const isTodayMissed = scheduleMeta.missedDateSet.has(logicalTodayIso);
+  const daysRemainingToEnd = Math.max(0, daysBetweenIso(logicalTodayIso, scheduleMeta.endDate));
 
   // Group tasks by their CURRENT assignedDayNumber
   const tasksByAssignedDay = new Map<number, TaskWithState[]>();
@@ -201,7 +224,7 @@ export function computeAnalytics(state: StudyHubState, now = new Date()): Analyt
       taskId: seed.id,
       status: "pending" as const,
       assignedDayNumber: seed.currentDayNumber,
-      assignedDate: seed.currentDate,
+      assignedDate: scheduleMeta.dayDates[seed.currentDayNumber] ?? seed.currentDate,
       originalDayNumber: seed.originalDayNumber,
       originalDate: seed.originalDate,
       rescheduleReason: seed.rescheduleReason,
@@ -251,6 +274,7 @@ export function computeAnalytics(state: StudyHubState, now = new Date()): Analyt
   }
 
   const daySummaries: DayProgressSummary[] = ALL_DAYS.map((day) => {
+    const effectiveDate = scheduleMeta.dayDates[day.dayNumber] ?? day.date;
     const items = tasksByAssignedDay.get(day.dayNumber) ?? [];
     const comp = items.filter((x) => x.state.status === "completed").length;
     const prog = items.filter((x) => x.state.status === "in_progress").length;
@@ -263,11 +287,11 @@ export function computeAnalytics(state: StudyHubState, now = new Date()): Analyt
     ).length;
     const plannedMinutes = items.reduce((a, x) => a + x.seed.estimatedMinutes, 0);
     const taskLoggedMins = items.reduce((a, x) => a + x.state.actualMinutes, 0);
-    const sessionMins = sessionMinutesByDateTrack.get(`${day.date}:java_dsa`) ?? 0;
+    const sessionMins = sessionMinutesByDateTrack.get(`${effectiveDate}:java_dsa`) ?? 0;
 
     return {
       dayNumber: day.dayNumber,
-      date: day.date,
+      date: effectiveDate,
       phase: day.phase,
       title: day.title,
       workloadNote: day.workloadNote,
@@ -280,6 +304,7 @@ export function computeAnalytics(state: StudyHubState, now = new Date()): Analyt
       completionPct: items.length ? Math.round((100 * comp) / items.length) : 0,
       plannedMinutes,
       actualMinutes: Math.max(taskLoggedMins, sessionMins),
+      isMissed: scheduleMeta.missedDateSet.has(effectiveDate),
     };
   });
 
@@ -346,6 +371,12 @@ export function computeAnalytics(state: StudyHubState, now = new Date()): Analyt
     independently_mastered: 0,
     needs_revision: 0,
   };
+  const byDifficulty: Record<Difficulty, { total: number; solved: number }> = {
+    E: { total: 0, solved: 0 },
+    M: { total: 0, solved: 0 },
+    H: { total: 0, solved: 0 },
+  };
+  const solvesByDate = new Map<string, Set<number>>();
   let pendingRevision = 0;
   let totalAttemptedOrSeeded = 0;
 
@@ -353,13 +384,29 @@ export function computeAnalytics(state: StudyHubState, now = new Date()): Analyt
     const st = state.problemStates[p.leetcodeNumber];
     const status = st?.status ?? "not_started";
     byStatus[status]++;
+    byDifficulty[p.difficulty].total++;
+    if (status === "accepted_independently" || status === "independently_mastered") {
+      byDifficulty[p.difficulty].solved++;
+    }
     if (status !== "not_started" || (st?.attempts.length ?? 0) > 0) {
       totalAttemptedOrSeeded++;
     }
     if (st && requiresRevision(st)) {
       pendingRevision++;
     }
+    for (const att of st?.attempts ?? []) {
+      if (att.result === "accepted") {
+        const set = solvesByDate.get(att.attemptDate) ?? new Set<number>();
+        set.add(p.leetcodeNumber);
+        solvesByDate.set(att.attemptDate, set);
+      }
+    }
   }
+
+  const dailySolveTrend = Array.from(solvesByDate.entries())
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .slice(-14)
+    .map(([date, set]) => ({ date, count: set.size }));
 
   // Topic breakdown
   const topicMap = new Map<
@@ -428,10 +475,54 @@ export function computeAnalytics(state: StudyHubState, now = new Date()): Analyt
     });
   }
 
-  // Heatmap across full calendar span (2026-11-28 .. 2027-02-17) including exam break days
+  // Consistency & Streaks (missed days NEVER count toward completed days or active streak)
+  const missedReasonByDate = new Map(
+    (state.missedDays ?? []).map((m) => [m.date, m.reason])
+  );
+  const completedDaysCount = daySummaries.filter(
+    (d) => d.totalTasks > 0 && d.completedTasks === d.totalTasks && !d.isMissed
+  ).length;
+  const plannedDaysToDate = daySummaries.filter((d) => d.date <= logicalTodayIso).length;
+  const missedDaysCount = (state.missedDays ?? []).length;
+  const remainingDaysCount = Math.max(0, daySummaries.length - completedDaysCount);
+
+  let longestStreak = 0;
+  let runningStreak = 0;
+  for (const d of daySummaries) {
+    if (d.totalTasks > 0 && d.completedTasks === d.totalTasks && !d.isMissed) {
+      runningStreak++;
+      if (runningStreak > longestStreak) longestStreak = runningStreak;
+    } else {
+      runningStreak = 0;
+    }
+  }
+
+  let currentStreak = 0;
+  const pastOrTodayDays = daySummaries.filter((d) => d.date <= logicalTodayIso);
+  for (let i = pastOrTodayDays.length - 1; i >= 0; i--) {
+    const d = pastOrTodayDays[i];
+    if (d.isMissed) break;
+    if (d.totalTasks > 0 && d.completedTasks === d.totalTasks) {
+      currentStreak++;
+    } else if (d.date === logicalTodayIso && i > 0) {
+      // Today still in progress doesn't prematurely break yesterday's active streak
+      continue;
+    } else {
+      break;
+    }
+  }
+
+  const recent7Slice = pastOrTodayDays.slice(-7);
+  const recent7Done = recent7Slice.reduce((s, d) => s + d.completedTasks, 0);
+  const recent7Tot = recent7Slice.reduce((s, d) => s + d.totalTasks, 0);
+  const weeklyConsistencyPct = recent7Tot
+    ? Math.round((100 * recent7Done) / recent7Tot)
+    : 0;
+
+  // Heatmap across full dynamic calendar span (effectiveStartDate .. effectiveEndDate)
   const heatmapDays: AnalyticsSnapshot["heatmapDays"] = [];
-  const cursor = new Date("2026-11-28T00:00:00Z");
-  const endDt = new Date("2027-02-17T00:00:00Z");
+  const cursor = new Date(`${scheduleMeta.startDate}T00:00:00Z`);
+  const endDt = new Date(`${scheduleMeta.endDate}T00:00:00Z`);
   const summaryByDate = new Map(daySummaries.map((d) => [d.date, d]));
   while (cursor <= endDt) {
     const iso = cursor.toISOString().slice(0, 10);
@@ -443,6 +534,8 @@ export function computeAnalytics(state: StudyHubState, now = new Date()): Analyt
       date: iso,
       dayNumber: ds?.dayNumber ?? null,
       isExamBreak: isExamBreakDate(iso),
+      isMissed: scheduleMeta.missedDateSet.has(iso),
+      missedReason: missedReasonByDate.get(iso) ?? null,
       completionPct: ds?.completionPct ?? 0,
       studyMinutes: mins,
     });
@@ -452,11 +545,13 @@ export function computeAnalytics(state: StudyHubState, now = new Date()): Analyt
   const todaySummary = daySummaries.find((d) => d.dayNumber === currentDayNumber);
   const todayDateForSharpener = isTodayExamBreak
     ? logicalTodayIso
-    : getDayByNumber(currentDayNumber)?.date ?? logicalTodayIso;
+    : scheduleMeta.dayDates[currentDayNumber] ?? logicalTodayIso;
   const sharpenerToday = getSharpenerPlannedForDate(
     todayDateForSharpener,
     state.settings.sharpenerSchedule,
-    todaySummary?.totalTasks ?? 0
+    todaySummary?.totalTasks ?? 0,
+    scheduleMeta.endDate,
+    scheduleMeta.missedDateSet
   );
 
   const revisionEvents = state.revisionEvents ?? [];
@@ -485,17 +580,38 @@ export function computeAnalytics(state: StudyHubState, now = new Date()): Analyt
         ? isTodayExamBreak
           ? "2026-12-10"
           : logicalTodayIso
-        : addProductiveDays(logicalTodayIso, offset);
+        : addProductiveDays(logicalTodayIso, offset, scheduleMeta.missedDateSet);
     if (!next7DaysWorkload.some((x) => x.date === dt)) {
       next7DaysWorkload.push({ date: dt, count: revCountsByDate.get(dt) ?? 0 });
     }
   }
 
+  const overallDsaPct = totalTasks ? Math.round((100 * completedTasks) / totalTasks) : 0;
+  const lcIndependent =
+    byStatus.accepted_independently + byStatus.independently_mastered;
+  const lcCompletionPct = ALL_PROBLEMS.length
+    ? Math.round((100 * lcIndependent) / ALL_PROBLEMS.length)
+    : 0;
+
   return {
     logicalTodayIso,
     currentDayNumber,
+    effectiveStartDate: scheduleMeta.startDate,
+    effectiveEndDate: scheduleMeta.endDate,
     isTodayExamBreak,
+    isTodayMissed,
     daysRemainingToEnd,
+    consistency: {
+      plannedDaysTotal: daySummaries.length,
+      plannedDaysToDate,
+      completedDays: completedDaysCount,
+      missedDays: missedDaysCount,
+      remainingDays: remainingDaysCount,
+      currentStreak,
+      longestStreak,
+      weeklyConsistencyPct,
+      overallRoadmapPct: overallDsaPct,
+    },
     overallDsa: {
       totalTasks,
       completedTasks,
@@ -503,7 +619,7 @@ export function computeAnalytics(state: StudyHubState, now = new Date()): Analyt
       skippedTasks,
       pendingTasks,
       overdueTasks,
-      completionPct: totalTasks ? Math.round((100 * completedTasks) / totalTasks) : 0,
+      completionPct: overallDsaPct,
       byType,
     },
     sharpener: {
@@ -524,11 +640,13 @@ export function computeAnalytics(state: StudyHubState, now = new Date()): Analyt
       totalCatalog: ALL_PROBLEMS.length,
       totalAttemptedOrSeeded,
       byStatus,
-      independentSolved:
-        byStatus.accepted_independently + byStatus.independently_mastered,
+      independentSolved: lcIndependent,
       independentlyMastered: byStatus.independently_mastered,
       aiAssisted: byStatus.ai_assisted,
       pendingRevision,
+      completionPct: lcCompletionPct,
+      byDifficulty,
+      dailySolveTrend,
     },
     revision: {
       dueTodayCount: revDueToday,
@@ -543,7 +661,8 @@ export function computeAnalytics(state: StudyHubState, now = new Date()): Analyt
       totalMinutes,
       dsaMinutes,
       sharpenerMinutes,
-      todayPlannedDsaMinutes: isTodayExamBreak ? 0 : todaySummary?.plannedMinutes ?? 0,
+      todayPlannedDsaMinutes:
+        isTodayExamBreak || isTodayMissed ? 0 : todaySummary?.plannedMinutes ?? 0,
       todayPlannedSharpenerMinutes: sharpenerToday.plannedMinutes,
       todayActualDsaMinutes:
         sessionMinutesByDateTrack.get(`${logicalTodayIso}:java_dsa`) ?? 0,

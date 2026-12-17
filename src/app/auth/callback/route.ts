@@ -2,10 +2,24 @@ import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { getOwnerEmail } from "@/lib/supabase/config";
 
+function sanitizeNextPath(raw: string | null): string {
+  if (!raw || !raw.startsWith("/") || raw.startsWith("//")) {
+    return "/today";
+  }
+  return raw;
+}
+
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url);
   const code = searchParams.get("code");
-  const next = searchParams.get("next") ?? "/dashboard";
+  const oauthError = searchParams.get("error");
+  const next = sanitizeNextPath(searchParams.get("next"));
+
+  if (oauthError) {
+    return NextResponse.redirect(
+      `${origin}/login?error=auth_callback_failed&detail=${encodeURIComponent(oauthError)}`
+    );
+  }
 
   if (code) {
     const supabase = await createServerSupabaseClient();

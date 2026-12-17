@@ -1,18 +1,28 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, CalendarX2 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { ProductiveDayCell } from "@/components/ProductiveDayCell";
+import { ScheduleAssistantModal } from "@/components/ScheduleAssistantModal";
+import {
+  ComparisonBarChart,
+  SemiRadialGauge,
+  TrendLineChart,
+} from "@/components/StudyCharts";
 import { StudyTimerWidget } from "@/components/StudyTimerWidget";
 import { useStudyHub } from "@/context/StudyHubContext";
 import { getTasksForDay } from "@/lib/analytics";
+import { previewRestartSchedule } from "@/lib/reschedule";
 import { getDayByNumber } from "@/lib/roadmap";
 import { EXAM_BREAK_LABEL, formatReadableDate, getSharpenerPlannedForDate } from "@/lib/schedule";
 
 export default function DashboardPage() {
   const { state, analytics, updateTaskStatus } = useStudyHub();
+  const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
+  const [scheduleModalMode, setScheduleModalMode] = useState<"missed" | "restart">("missed");
+
   const currentDay = getDayByNumber(analytics.currentDayNumber);
   const todayTasks = useMemo(
     () => getTasksForDay(state, analytics.currentDayNumber),
@@ -32,30 +42,50 @@ export default function DashboardPage() {
     return list.slice(0, 6);
   }, [analytics.daySummaries, analytics.logicalTodayIso, state]);
 
-  const upcomingEvents = useMemo(() => {
+  const restartPreview = useMemo(
+    () => previewRestartSchedule(state, "2026-12-19"),
+    [state]
+  );
+
+  const upcomingDays = useMemo(() => {
     const startIdx = Math.max(0, analytics.currentDayNumber - 1);
+    const missedSet = new Set((state.missedDays ?? []).map((m) => m.date));
     return analytics.daySummaries.slice(startIdx, startIdx + 5).map((d) => {
       const sharp = getSharpenerPlannedForDate(
         d.date,
         state.settings.sharpenerSchedule,
-        d.totalTasks
+        d.totalTasks,
+        analytics.effectiveEndDate,
+        missedSet
       );
       return {
         ...d,
         sharpenerMinutes: sharp.plannedMinutes,
       };
     });
-  }, [analytics.currentDayNumber, analytics.daySummaries, state.settings.sharpenerSchedule]);
+  }, [analytics.currentDayNumber, analytics.daySummaries, analytics.effectiveEndDate, state.missedDays, state.settings.sharpenerSchedule]);
 
-  const currentWeek = useMemo(() => {
-    return (
-      analytics.weeklyBuckets.find(
-        (w) =>
-          analytics.currentDayNumber >= w.startDay &&
-          analytics.currentDayNumber <= w.endDay
-      ) ?? analytics.weeklyBuckets[0]
+  // Daily completion trend points from scheduled days up to current day + 2 (real data only)
+  const dailyTrendPoints = useMemo(() => {
+    const slice = analytics.daySummaries.slice(
+      0,
+      Math.min(analytics.daySummaries.length, Math.max(10, analytics.currentDayNumber + 2))
     );
-  }, [analytics.currentDayNumber, analytics.weeklyBuckets]);
+    return slice.map((d) => ({
+      label: `D${d.dayNumber}`,
+      value: d.completionPct,
+    }));
+  }, [analytics.daySummaries, analytics.currentDayNumber]);
+
+  const weeklyBarData = useMemo(
+    () =>
+      analytics.weeklyBuckets.map((w) => ({
+        label: w.weekLabel,
+        primary: w.completedTasks,
+        secondary: w.assignedTasks,
+      })),
+    [analytics.weeklyBuckets]
+  );
 
   const totalTodayActual =
     analytics.studyTime.todayActualDsaMinutes +
@@ -67,57 +97,73 @@ export default function DashboardPage() {
   return (
     <AppShell
       title="Overview"
-      subtitle={`Productive day ${analytics.currentDayNumber} of 75 · ${formatReadableDate(analytics.logicalTodayIso)} · ${analytics.daysRemainingToEnd} days remaining after today (${analytics.daysRemainingToEnd + 1} calendar dates incl. today)`}
+      subtitle={`Day ${analytics.currentDayNumber}/75 · ${formatReadableDate(analytics.logicalTodayIso)} · Ends ${formatReadableDate(analytics.effectiveEndDate, { day: "numeric", month: "short", year: "numeric" })}`}
+      headerAction={
+        <button
+          type="button"
+          onClick={() => {
+            setScheduleModalMode(
+              restartPreview.hasUnfinishedBehindSchedule ? "restart" : "missed"
+            );
+            setScheduleModalOpen(true);
+          }}
+          className="btn-press inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-desk-border-strong bg-desk-elevated px-3 text-xs font-medium text-desk-ink hover:border-desk-amber"
+        >
+          <CalendarX2 className="h-3.5 w-3.5 text-desk-amber" strokeWidth={1.5} />
+          <span>{restartPreview.hasUnfinishedBehindSchedule ? "Reschedule" : "Mark Missed"}</span>
+        </button>
+      }
     >
-      <div className="space-y-8">
+      <div className="space-y-6">
         {analytics.isTodayExamBreak && (
-          <div className="logbook-card border-desk-amber/40 bg-exam-hatch p-4">
-            <p className="font-mono-num text-xs font-medium text-desk-amber">
+          <div className="glass-card border-desk-amber/40 bg-exam-hatch p-4 text-xs">
+            <span className="font-mono-num font-semibold text-desk-amber">
               {EXAM_BREAK_LABEL}
-            </p>
-            <p className="mt-1 text-sm text-desk-ink">
-              No Java + DSA or Sharpener targets scheduled from 3 to 9 Dec 2026. Productive Day 6 resumes on 10 December 2026.
-            </p>
+            </span>
+            <span className="ml-2 text-desk-secondary">3–9 Dec 2026</span>
           </div>
         )}
 
-        {/* 4 Clean Numeric Stat Cards (Uncluttered: Label + Figure + Comparison) */}
+        {/* 4 Concise Stat Cards */}
         <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="logbook-card p-5">
-            <div className="text-xs text-desk-secondary">75-day DSA progress</div>
-            <div className="mt-2 font-mono-num text-[30px] font-medium leading-none text-desk-amber">
+          <div className="glass-card p-5">
+            <div className="text-xs text-desk-secondary">Progress</div>
+            <div className="mt-2 font-mono-num text-[28px] font-semibold leading-none text-desk-amber">
               {analytics.overallDsa.completionPct}%
             </div>
             <div className="mt-2 font-mono-num text-xs text-desk-mute">
-              {analytics.overallDsa.completedTasks} of {analytics.overallDsa.totalTasks} tasks done
+              {analytics.overallDsa.completedTasks}/{analytics.overallDsa.totalTasks} tasks
             </div>
           </div>
 
-          <div className="logbook-card p-5">
-            <div className="text-xs text-desk-secondary">Sharpener Data Science</div>
-            <div className="mt-2 font-mono-num text-[30px] font-medium leading-none text-desk-ink">
-              {analytics.sharpener.completionPct}%
+          <div className="glass-card p-5">
+            <div className="text-xs text-desk-secondary">Streak</div>
+            <div className="mt-2 font-mono-num text-[28px] font-semibold leading-none text-desk-emerald">
+              {analytics.consistency.currentStreak}d
             </div>
             <div className="mt-2 font-mono-num text-xs text-desk-mute">
-              {analytics.sharpener.completedItems} of {analytics.sharpener.totalItems} items done
+              Best {analytics.consistency.longestStreak}d · Missed {analytics.consistency.missedDays}d
             </div>
           </div>
 
-          <div className="logbook-card p-5">
-            <div className="text-xs text-desk-secondary">Solved independently</div>
-            <div className="mt-2 font-mono-num text-[30px] font-medium leading-none text-desk-emerald">
+          <div className="glass-card p-5">
+            <div className="text-xs text-desk-secondary">LeetCode</div>
+            <div className="mt-2 font-mono-num text-[28px] font-semibold leading-none text-desk-ink">
               {analytics.leetcode.independentSolved}
+              <span className="ml-1 text-sm font-normal text-desk-mute">
+                /{analytics.leetcode.totalCatalog}
+              </span>
             </div>
             <div className="mt-2 font-mono-num text-xs text-desk-mute">
-              {analytics.leetcode.independentlyMastered} mastered · {analytics.leetcode.aiAssisted} AI-assisted
+              {analytics.leetcode.independentlyMastered} mastered · {analytics.leetcode.aiAssisted} AI
             </div>
           </div>
 
-          <div className="logbook-card p-5">
-            <div className="text-xs text-desk-secondary">Spaced revisions</div>
-            <div className="mt-2 font-mono-num text-[30px] font-medium leading-none text-desk-ink">
+          <div className="glass-card p-5">
+            <div className="text-xs text-desk-secondary">Revisions</div>
+            <div className="mt-2 font-mono-num text-[28px] font-semibold leading-none text-desk-ink">
               {analytics.revision.dueTodayCount + analytics.revision.overdueCount}
-              <span className="ml-1.5 text-sm font-normal text-desk-mute">due</span>
+              <span className="ml-1 text-sm font-normal text-desk-mute">due</span>
             </div>
             <div className="mt-2 font-mono-num text-xs text-desk-mute">
               {analytics.revision.activeQueueCount} scheduled · {(analytics.studyTime.totalMinutes / 60).toFixed(1)}h logged
@@ -125,22 +171,81 @@ export default function DashboardPage() {
           </div>
         </section>
 
-        {/* Moment: 75-Day Productive Logbook Matrix */}
-        <section className="logbook-panel p-6">
-          <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-medium text-desk-ink">
-                75-day productive logbook matrix
-              </h2>
-              <p className="mt-0.5 text-xs text-desk-secondary">
-                Day 1 (28 Nov) &rarr; Day 5 (2 Dec) &rarr; Exam break (3–9 Dec) &rarr; Day 6 (10 Dec) &rarr; Day 75 (17 Feb)
-              </p>
+        {/* Consistency & Progress Charts */}
+        <section className="grid gap-6 lg:grid-cols-3">
+          <div className="glass-panel min-w-0 p-5 space-y-3">
+            <div className="flex items-center justify-between border-b border-desk-border pb-3">
+              <h2 className="text-sm font-semibold text-desk-ink">Completion</h2>
+              <span className="font-mono-num text-xs text-desk-mute">Daily %</span>
             </div>
+            <TrendLineChart
+              points={dailyTrendPoints}
+              primaryLabel="Completion"
+              unit="%"
+              height={176}
+            />
+          </div>
+
+          <div className="glass-panel min-w-0 p-5 space-y-3">
+            <div className="flex items-center justify-between border-b border-desk-border pb-3">
+              <h2 className="text-sm font-semibold text-desk-ink">Consistency</h2>
+              <span className="font-mono-num text-xs text-desk-emerald">
+                {analytics.consistency.weeklyConsistencyPct}% recent
+              </span>
+            </div>
+            <ComparisonBarChart
+              data={weeklyBarData}
+              primaryLabel="Done"
+              secondaryLabel="Planned"
+              height={176}
+            />
+          </div>
+
+          <div className="glass-panel flex flex-col justify-between p-5 space-y-3">
+            <div className="flex items-center justify-between border-b border-desk-border pb-3">
+              <h2 className="text-sm font-semibold text-desk-ink">Roadmap</h2>
+              <span className="font-mono-num text-xs text-desk-mute">
+                {analytics.consistency.plannedDaysTotal}d plan
+              </span>
+            </div>
+            <SemiRadialGauge
+              pct={analytics.consistency.overallRoadmapPct}
+              label="Completed"
+              sublabel={`${analytics.consistency.completedDays} done · ${analytics.consistency.remainingDays} left`}
+              tone="emerald"
+            />
+            <div className="grid grid-cols-3 gap-2 border-t border-desk-border pt-3 text-center font-mono-num text-xs">
+              <div>
+                <div className="text-desk-mute">Planned</div>
+                <div className="font-semibold text-desk-ink">
+                  {analytics.consistency.plannedDaysToDate}
+                </div>
+              </div>
+              <div>
+                <div className="text-desk-mute">Done</div>
+                <div className="font-semibold text-desk-emerald">
+                  {analytics.consistency.completedDays}
+                </div>
+              </div>
+              <div>
+                <div className="text-desk-mute">Missed</div>
+                <div className="font-semibold text-desk-danger">
+                  {analytics.consistency.missedDays}
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 75-Day Matrix */}
+        <section className="glass-panel p-5 sm:p-6">
+          <div className="mb-4 flex items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-desk-ink">Matrix</h2>
             <Link
               href="/roadmap"
               className="font-mono-num text-xs text-desk-secondary hover:text-desk-amber"
             >
-              View phases &rarr;
+              Roadmap &rarr;
             </Link>
           </div>
           <div className="flex flex-wrap gap-1.5">
@@ -150,6 +255,7 @@ export default function DashboardPage() {
                 dayNumber={d.dayNumber}
                 date={d.date}
                 completionPct={d.completionPct}
+                isMissed={d.isMissed}
                 isToday={d.dayNumber === analytics.currentDayNumber && !analytics.isTodayExamBreak}
                 href={`/today?day=${d.dayNumber}`}
               />
@@ -159,7 +265,7 @@ export default function DashboardPage() {
               date="2026-12-03..09"
               completionPct={0}
               isExamBreak
-              title="3–9 Dec 2026: College examination break — no study activities"
+              title="3–9 Dec 2026: Exam break"
             />
             {analytics.daySummaries.slice(5).map((d) => (
               <ProductiveDayCell
@@ -167,6 +273,7 @@ export default function DashboardPage() {
                 dayNumber={d.dayNumber}
                 date={d.date}
                 completionPct={d.completionPct}
+                isMissed={d.isMissed}
                 isToday={d.dayNumber === analytics.currentDayNumber && !analytics.isTodayExamBreak}
                 href={`/today?day=${d.dayNumber}`}
               />
@@ -174,23 +281,23 @@ export default function DashboardPage() {
           </div>
         </section>
 
-        {/* Asymmetric 2-Column Workspace: Today's Learning Plan + Timer & Ruled Summaries */}
-        <div className="grid gap-6 lg:grid-cols-[1.6fr_1fr]">
-          <section className="logbook-card min-w-0 p-5 sm:p-6">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-desk-border pb-4">
+        {/* Bottom Workspace Split: Today & Right Summary */}
+        <div className="grid gap-6 lg:grid-cols-[1.55fr_1fr]">
+          <section className="glass-panel min-w-0 p-5 sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-desk-border pb-3">
               <div>
-                <h2 className="text-base font-medium text-desk-ink">
-                  Today&apos;s learning plan — Day {analytics.currentDayNumber}
+                <h2 className="text-base font-semibold text-desk-ink">
+                  Today · Day {analytics.currentDayNumber}
                 </h2>
                 <p className="mt-0.5 text-xs text-desk-secondary">
-                  {currentDay?.title} ({formatReadableDate(currentDay?.date ?? analytics.logicalTodayIso)}) · {totalTodayActual}/{totalTodayPlanned}m today
+                  {currentDay?.title} · {totalTodayActual}/{totalTodayPlanned}m
                 </p>
               </div>
               <Link
                 href="/today"
                 className="btn-press inline-flex h-8 items-center gap-1.5 rounded-[8px] border border-desk-border-strong bg-desk-elevated px-3 text-xs font-medium text-desk-ink hover:border-desk-amber"
               >
-                <span>Full workspace</span>
+                <span>Open</span>
                 <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.5} />
               </Link>
             </div>
@@ -210,7 +317,7 @@ export default function DashboardPage() {
                         e.target.checked ? "completed" : "pending"
                       )
                     }
-                    className="mt-1 h-4 w-4 shrink-0 accent-[#e5a038]"
+                    className="mt-1 h-4 w-4 shrink-0 accent-[var(--amber)]"
                   />
                   <div className="min-w-0 flex-1">
                     <span
@@ -222,208 +329,83 @@ export default function DashboardPage() {
                     >
                       {seed.title}
                     </span>
-                    <div className="mt-1 flex flex-wrap items-center gap-2 font-mono-num text-xs text-desk-mute">
-                      <span>{seed.taskType.replace(/_/g, " ")}</span>
-                      <span>· ~{seed.estimatedMinutes}m</span>
-                      {seed.difficulty && (
-                        <span className="text-desk-secondary">· {seed.difficulty}</span>
-                      )}
+                    <div className="mt-0.5 font-mono-num text-[11px] text-desk-mute">
+                      {seed.taskType.replace(/_/g, " ")} · ~{seed.estimatedMinutes}m
                     </div>
                   </div>
                 </label>
               ))}
               {todayTasks.length > 7 && (
                 <div className="pt-3 text-xs text-desk-secondary">
-                  +{todayTasks.length - 7} more tasks on{" "}
+                  +{todayTasks.length - 7} more on{" "}
                   <Link href="/today" className="text-desk-amber hover:underline">
-                    Today&apos;s workspace
+                    Today
                   </Link>
                 </div>
               )}
             </div>
-
-            {/* Quiet Category Breakdown Strip (No nested boxes) */}
-            <div className="mt-4 grid grid-cols-2 gap-4 border-t border-desk-border pt-4 text-xs sm:grid-cols-4">
-              {(
-                [
-                  ["Videos", analytics.overallDsa.byType.video_lesson],
-                  ["Coding", analytics.overallDsa.byType.coding_practice],
-                  ["NQT full", analytics.overallDsa.byType.nqt_program],
-                  ["Revision", analytics.overallDsa.byType.revision],
-                ] as const
-              ).map(([label, bucket]) => (
-                <div key={label}>
-                  <div className="text-desk-mute">{label}</div>
-                  <div className="mt-0.5 font-mono-num font-medium text-desk-ink">
-                    {bucket.completed}/{bucket.total} ({bucket.pct}%)
-                  </div>
-                </div>
-              ))}
-            </div>
           </section>
 
-          <div className="min-w-0 space-y-6">
-            <StudyTimerWidget compact />
+          <div className="min-w-0 space-y-5">
+            <StudyTimerWidget compact defaultDayNumber={analytics.currentDayNumber} />
 
-            {/* Spaced Repetition Quick Queue */}
-            <section className="logbook-card p-5 space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-medium text-desk-ink">
-                  Spaced-repetition queue
-                </h2>
-                <Link
-                  href="/revision"
-                  className="font-mono-num text-xs text-desk-secondary hover:text-desk-amber"
-                >
-                  Open workspace &rarr;
-                </Link>
-              </div>
-              {(state.revisionEvents ?? []).filter((e) => e.status === "pending").length === 0 ? (
-                <p className="text-xs leading-relaxed text-desk-secondary">
-                  No active spaced revisions queued right now. Completing coding problems or NQT exercises automatically schedules R1–R5 reviews.
-                </p>
-              ) : (
-                <ul className="divide-y divide-desk-border text-xs">
-                  {(state.revisionEvents ?? [])
-                    .filter((e) => e.status === "pending")
-                    .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
-                    .slice(0, 4)
-                    .map((ev) => (
-                      <li key={ev.id} className="flex items-center justify-between gap-2 py-2">
-                        <div className="min-w-0 truncate text-desk-ink">
-                          <span className="mr-1.5 font-mono-num text-desk-amber">R{ev.revisionNumber}</span>
-                          {ev.leetcodeNumber ? `#${ev.leetcodeNumber} ` : ""}
-                          {ev.title}
-                        </div>
-                        <span
-                          className={`shrink-0 font-mono-num ${
-                            ev.dueDate <= analytics.logicalTodayIso
-                              ? "text-desk-amber"
-                              : "text-desk-mute"
-                          }`}
-                        >
-                          {ev.dueDate}
-                        </span>
-                      </li>
-                    ))}
-                </ul>
-              )}
-            </section>
-
-            {/* Weekly Summary (Quiet ruled card) */}
-            <section className="logbook-card p-5 space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-medium text-desk-ink">
-                  Weekly summary ({currentWeek?.weekLabel})
-                </h2>
-                <Link
-                  href="/analytics"
-                  className="font-mono-num text-xs text-desk-secondary hover:text-desk-amber"
-                >
-                  Charts &rarr;
-                </Link>
-              </div>
-              <div className="grid grid-cols-3 gap-4 border-t border-desk-border pt-3 text-xs">
-                <div>
-                  <div className="text-desk-mute">Tasks</div>
-                  <div className="mt-0.5 font-mono-num text-base font-medium text-desk-ink">
-                    {currentWeek?.completedTasks}/{currentWeek?.assignedTasks}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-desk-mute">DSA hours</div>
-                  <div className="mt-0.5 font-mono-num text-base font-medium text-desk-ink">
-                    {currentWeek?.actualDsaHours}h
-                  </div>
-                </div>
-                <div>
-                  <div className="text-desk-mute">Sharpener</div>
-                  <div className="mt-0.5 font-mono-num text-base font-medium text-desk-ink">
-                    {currentWeek?.actualSharpenerHours}h
-                  </div>
-                </div>
-              </div>
-            </section>
-
-            {/* Pending & Overdue Recovery */}
-            <section className="logbook-card p-5 space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-medium text-desk-ink">
-                  Overdue recovery
-                </h2>
-                <Link
-                  href="/today"
-                  className="font-mono-num text-xs text-desk-secondary hover:text-desk-amber"
-                >
-                  Manage &rarr;
-                </Link>
-              </div>
-
-              {overdueTasks.length === 0 ? (
-                <p className="text-xs leading-relaxed text-desk-secondary">
-                  No overdue tasks. Missed tasks queue here with safe rescheduling that preserves the 75-day sequence.
-                </p>
-              ) : (
-                <ul className="divide-y divide-desk-border text-xs">
-                  {overdueTasks.map(({ seed, state: tState }) => (
-                    <li
-                      key={seed.id}
-                      className="flex items-center justify-between gap-2 py-2"
-                    >
-                      <span className="truncate text-desk-ink">{seed.title}</span>
-                      <Link
-                        href={`/today?day=${tState.assignedDayNumber}`}
-                        className="shrink-0 font-mono-num text-desk-amber hover:underline"
-                      >
-                        Day {tState.assignedDayNumber}
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-
-            {/* Upcoming Schedule */}
-            <section className="logbook-card p-5 space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-medium text-desk-ink">
-                  Upcoming schedule
-                </h2>
-                <Link
-                  href="/calendar"
-                  className="font-mono-num text-xs text-desk-secondary hover:text-desk-amber"
-                >
+            <section className="glass-panel p-5 space-y-3">
+              <div className="flex items-center justify-between border-b border-desk-border pb-3">
+                <h2 className="text-sm font-semibold text-desk-ink">Upcoming</h2>
+                <Link href="/calendar" className="font-mono-num text-xs text-desk-secondary hover:text-desk-amber">
                   Calendar &rarr;
                 </Link>
               </div>
-              <ul className="divide-y divide-desk-border text-xs">
-                {upcomingEvents.map((ev) => (
-                  <li key={ev.dayNumber} className="flex items-center justify-between gap-2 py-2.5">
-                    <div className="min-w-0">
-                      <div className="truncate font-medium text-desk-ink">
-                        Day {ev.dayNumber}: {ev.title}
-                      </div>
-                      <div className="font-mono-num text-desk-mute">
-                        {formatReadableDate(ev.date, {
-                          weekday: "short",
-                          day: "numeric",
-                          month: "short",
-                        })}
-                        {ev.sharpenerMinutes > 0
-                          ? ` · Sharpener ${(ev.sharpenerMinutes / 60).toFixed(1)}h`
-                          : ""}
-                      </div>
-                    </div>
-                    <span className="shrink-0 font-mono-num text-desk-mute">
-                      {ev.completedTasks}/{ev.totalTasks}
+              <div className="divide-y divide-desk-border text-xs">
+                {upcomingDays.map((d) => (
+                  <Link
+                    key={d.dayNumber}
+                    href={`/today?day=${d.dayNumber}`}
+                    className="flex items-center justify-between gap-2 py-2 hover:text-desk-amber"
+                  >
+                    <span className="truncate text-desk-ink">
+                      Day {d.dayNumber} · {d.title}
                     </span>
-                  </li>
+                    <span className="shrink-0 font-mono-num text-desk-mute">{d.date.slice(5)}</span>
+                  </Link>
                 ))}
-              </ul>
+              </div>
             </section>
+
+            {overdueTasks.length > 0 && (
+              <section className="glass-panel p-5 space-y-2 border-desk-danger/30">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-sm font-semibold text-desk-danger">Overdue</h2>
+                  <span className="font-mono-num text-xs text-desk-danger">
+                    {analytics.overallDsa.overdueTasks}
+                  </span>
+                </div>
+                <div className="divide-y divide-desk-border text-xs">
+                  {overdueTasks.slice(0, 4).map(({ seed, state: tState }) => (
+                    <Link
+                      key={seed.id}
+                      href={`/today?day=${tState.assignedDayNumber}`}
+                      className="flex items-center justify-between gap-2 py-2 hover:text-desk-amber"
+                    >
+                      <span className="truncate text-desk-ink">{seed.title}</span>
+                      <span className="shrink-0 font-mono-num text-desk-danger">
+                        Day {tState.assignedDayNumber}
+                      </span>
+                    </Link>
+                  ))}
+                </div>
+              </section>
+            )}
           </div>
         </div>
       </div>
+
+      <ScheduleAssistantModal
+        open={scheduleModalOpen}
+        initialMode={scheduleModalMode}
+        defaultDate={analytics.logicalTodayIso}
+        onClose={() => setScheduleModalOpen(false)}
+      />
     </AppShell>
   );
 }

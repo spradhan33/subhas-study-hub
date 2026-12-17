@@ -90,32 +90,32 @@ export default function SharpenerPage() {
 
   return (
     <AppShell
-      title="Sharpener Data Science"
-      subtitle="Independent editable track · Mon 1.5h, Tue 1h, Thu 1.5h, Fri 1h, Sat 2h · Zero sessions 3–9 Dec 2026"
+      title="Sharpener"
+      subtitle={`Mon 1.5h, Tue 1h, Thu 1.5h, Fri 1h, Sat 2h · ${analytics.effectiveStartDate} to ${analytics.effectiveEndDate}`}
     >
       <div className="space-y-6">
         <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="logbook-card p-5">
+          <div className="glass-card p-5">
             <div className="text-xs text-desk-secondary">Modules</div>
-            <div className="mt-2 font-mono-num text-[28px] font-medium leading-none text-desk-ink">
+            <div className="mt-2 font-mono-num text-[28px] font-semibold leading-none text-desk-ink">
               {analytics.sharpener.totalModules}
             </div>
           </div>
-          <div className="logbook-card p-5">
-            <div className="text-xs text-desk-secondary">Lessons completed</div>
-            <div className="mt-2 font-mono-num text-[28px] font-medium leading-none text-desk-ink">
+          <div className="glass-card p-5">
+            <div className="text-xs text-desk-secondary">Lessons</div>
+            <div className="mt-2 font-mono-num text-[28px] font-semibold leading-none text-desk-ink">
               {analytics.sharpener.completedLessons}/{analytics.sharpener.totalLessons}
             </div>
           </div>
-          <div className="logbook-card p-5">
-            <div className="text-xs text-desk-secondary">Assignments and projects</div>
-            <div className="mt-2 font-mono-num text-[28px] font-medium leading-none text-desk-ink">
+          <div className="glass-card p-5">
+            <div className="text-xs text-desk-secondary">Assignments</div>
+            <div className="mt-2 font-mono-num text-[28px] font-semibold leading-none text-desk-ink">
               {analytics.sharpener.completedAssignments}/{analytics.sharpener.totalAssignments}
             </div>
           </div>
-          <div className="logbook-card p-5">
-            <div className="text-xs text-desk-secondary">Actual study hours</div>
-            <div className="mt-2 font-mono-num text-[28px] font-medium leading-none text-desk-emerald">
+          <div className="glass-card p-5">
+            <div className="text-xs text-desk-secondary">Hours</div>
+            <div className="mt-2 font-mono-num text-[28px] font-semibold leading-none text-desk-emerald">
               {(analytics.sharpener.actualMinutes / 60).toFixed(1)}h
             </div>
           </div>
@@ -141,7 +141,7 @@ export default function SharpenerPage() {
               };
 
               return (
-                <section key={mod.id} className="logbook-panel p-5 sm:p-6 space-y-5">
+                <section key={mod.id} className="glass-panel p-5 sm:p-6 space-y-5">
                   <div className="flex items-start justify-between gap-3 border-b border-desk-border pb-4">
                     <div className="min-w-0">
                       <h2 className="text-base font-medium text-desk-ink">{mod.title}</h2>

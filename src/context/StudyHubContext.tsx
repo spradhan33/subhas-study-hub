@@ -22,7 +22,13 @@ import {
   normalizeRevisionIntervals,
   upsertRevisionCycleForSource,
 } from "@/lib/revision";
-import { ALL_DAYS, PROBLEM_BY_NUMBER, TASK_BY_ID } from "@/lib/roadmap";
+import { ALL_DAYS, ALL_TASKS, PROBLEM_BY_NUMBER, TASK_BY_ID } from "@/lib/roadmap";
+import {
+  applyMarkDaysAsMissed,
+  applyRestartSchedule,
+  getEffectiveDayDatesMap,
+  undoLatestScheduleAdjustment,
+} from "@/lib/reschedule";
 import { addProductiveDays, getLogicalTodayIso, isExamBreakDate } from "@/lib/schedule";
 import { createInitialStudyHubState, normalizeStudyHubState } from "@/lib/seed-state";
 import { StudyHubStateSchema } from "@/lib/validation";
@@ -31,6 +37,7 @@ import type {
   AttemptResult,
   CalendarOverride,
   LearningTrack,
+  MissedDayCategory,
   ResetReport,
   RevisionResult,
   RevisionSettings,
@@ -62,14 +69,30 @@ interface StudyHubContextValue {
   state: StudyHubState;
   analytics: AnalyticsSnapshot;
   syncStatus: SyncStatus;
+  syncError: string | null;
   storageMode: "supabase" | "local_file";
   userEmail: string | null;
   isHydrated: boolean;
   timer: TimerState;
+  retrySync: () => Promise<void>;
   // Task actions
   updateTaskStatus: (taskId: string, status: TaskStatus, completionDateOverride?: string) => void;
   rescheduleTask: (taskId: string, targetDayNumber: number, reason?: string) => void;
+  // Rescheduling & Missed-Day cascade actions
+  restartRoadmapSchedule: (params: {
+    restartDate: string;
+    reason: string;
+    category: MissedDayCategory;
+  }) => void;
+  markDaysMissedAndShift: (params: {
+    startDate: string;
+    endDate?: string;
+    category: MissedDayCategory;
+    reason: string;
+  }) => void;
+  undoScheduleAdjustment: () => void;
   // LeetCode actions
+  toggleLeetCodeCompletion: (leetcodeNumber: number, completed: boolean) => void;
   logProblemAttempt: (params: {
     leetcodeNumber: number;
     attemptDate: string;
@@ -144,6 +167,7 @@ export function StudyHubProvider({ children }: { children: React.ReactNode }) {
   const stateRef = useRef<StudyHubState>(state);
   stateRef.current = state;
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("loading");
+  const [syncError, setSyncError] = useState<string | null>(null);
   const [storageMode, setStorageMode] = useState<"supabase" | "local_file">("local_file");
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [isHydrated, setIsHydrated] = useState(false);
@@ -165,6 +189,7 @@ export function StudyHubProvider({ children }: { children: React.ReactNode }) {
   const pendingPayloadRef = useRef<StudyHubState | null>(null);
   const flushChainRef = useRef<Promise<void>>(Promise.resolve());
   const flushSeqRef = useRef(0);
+  const dirtyBeforeHydrateRef = useRef(false);
 
   const flushToServer = useCallback((payload: StudyHubState) => {
     const mySeq = ++flushSeqRef.current;
@@ -207,72 +232,116 @@ export function StudyHubProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("pagehide", handlePageHide);
   }, [flushToServer]);
 
-  // Hydrate from server API, falling back to cached browser state if offline
-  useEffect(() => {
-    let active = true;
-    async function hydrate() {
-      try {
-        const res = await fetch("/api/state", { cache: "no-store" });
-        if (res.status === 401 || res.status === 403) {
-          if (!active) return;
-          setStorageMode("supabase");
-          setSyncStatus("error");
+  const hydrateFromServer = useCallback(async (signal?: AbortSignal) => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    const onParentAbort = () => controller.abort();
+    if (signal) {
+      if (signal.aborted) {
+        clearTimeout(timeout);
+        return;
+      }
+      signal.addEventListener("abort", onParentAbort, { once: true });
+    }
+
+    try {
+      setSyncStatus("loading");
+      const res = await fetch("/api/state", {
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      if (res.status === 401 || res.status === 403) {
+        if (signal?.aborted) return;
+        setStorageMode("supabase");
+        setSyncStatus("error");
+        setSyncError("Session expired. Sign in again.");
+        isHydratedRef.current = true;
+        setIsHydrated(true);
+        return;
+      }
+      if (res.ok) {
+        const data = await res.json();
+        if (signal?.aborted) return;
+        const parsed = StudyHubStateSchema.safeParse(data.state);
+        if (parsed.success) {
+          setStorageMode(data.mode);
+          setUserEmail(data.userEmail ?? null);
+          setSyncError(null);
+          isHydratedRef.current = true;
+          setIsHydrated(true);
+
+          if (dirtyBeforeHydrateRef.current) {
+            dirtyBeforeHydrateRef.current = false;
+            void flushToServer(stateRef.current);
+            return;
+          }
+
+          const normalized = normalizeStudyHubState(parsed.data);
+          setState(normalized);
+          stateRef.current = normalized;
+          setSyncStatus(data.mode === "supabase" ? "synced_cloud" : "synced_local");
+          try {
+            localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(normalized));
+          } catch {
+            // ignore storage quota errors
+          }
+          return;
+        }
+      }
+      if (!signal?.aborted) {
+        setSyncError(`Cloud sync returned HTTP ${res.status}. Using saved cache.`);
+      }
+    } catch (err) {
+      if (!signal?.aborted) {
+        const isTimeout = err instanceof Error && err.name === "AbortError";
+        setSyncError(
+          isTimeout
+            ? "Connection timed out while loading cloud progress. Using cached state."
+            : "Network unavailable. Using cached state."
+        );
+      }
+    } finally {
+      clearTimeout(timeout);
+      if (signal) signal.removeEventListener("abort", onParentAbort);
+    }
+
+    try {
+      const cached = localStorage.getItem(LOCAL_CACHE_KEY);
+      if (cached && !signal?.aborted) {
+        const parsed = StudyHubStateSchema.safeParse(JSON.parse(cached));
+        if (parsed.success) {
+          const normalized = normalizeStudyHubState(parsed.data);
+          setState(normalized);
+          stateRef.current = normalized;
+          setSyncStatus("offline_cached");
           isHydratedRef.current = true;
           setIsHydrated(true);
           return;
         }
-        if (res.ok) {
-          const data = await res.json();
-          if (!active) return;
-          const parsed = StudyHubStateSchema.safeParse(data.state);
-          if (parsed.success) {
-            const normalized = normalizeStudyHubState(parsed.data);
-            setState(normalized);
-            stateRef.current = normalized;
-            setStorageMode(data.mode);
-            setUserEmail(data.userEmail ?? null);
-            setSyncStatus(data.mode === "supabase" ? "synced_cloud" : "synced_local");
-            try {
-              localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(normalized));
-            } catch {
-              // ignore storage quota errors
-            }
-            isHydratedRef.current = true;
-            setIsHydrated(true);
-            return;
-          }
-        }
-      } catch {
-        // Offline fallback
       }
-      try {
-        const cached = localStorage.getItem(LOCAL_CACHE_KEY);
-        if (cached && active) {
-          const parsed = StudyHubStateSchema.safeParse(JSON.parse(cached));
-          if (parsed.success) {
-            const normalized = normalizeStudyHubState(parsed.data);
-            setState(normalized);
-            stateRef.current = normalized;
-            setSyncStatus("offline_cached");
-            isHydratedRef.current = true;
-            setIsHydrated(true);
-            return;
-          }
-        }
-      } catch {
-        // ignore
-      }
-      if (active) {
-        setSyncStatus("synced_local");
-        isHydratedRef.current = true;
-        setIsHydrated(true);
-      }
+    } catch {
+      // ignore
     }
-    hydrate();
+
+    if (!signal?.aborted) {
+      setSyncStatus("offline_cached");
+      isHydratedRef.current = true;
+      setIsHydrated(true);
+    }
+  }, [flushToServer]);
+
+  // Hydrate from server API, falling back to cached browser state if offline or timed out
+  useEffect(() => {
+    const mountController = new AbortController();
+    void hydrateFromServer(mountController.signal);
     return () => {
-      active = false;
+      mountController.abort();
     };
-  }, []);
+  }, [hydrateFromServer]);
+
+  const retrySync = useCallback(async () => {
+    await hydrateFromServer();
+  }, [hydrateFromServer]);
 
   // Sync theme attribute on <html>
   useEffect(() => {
@@ -303,14 +372,16 @@ export function StudyHubProvider({ children }: { children: React.ReactNode }) {
       stateRef.current = stamped;
       setState(stamped);
 
-      if (!isHydratedRef.current) {
-        return;
-      }
-
       try {
         localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(stamped));
       } catch {
         // ignore
+      }
+
+      if (!isHydratedRef.current) {
+        dirtyBeforeHydrateRef.current = true;
+        pendingPayloadRef.current = stamped;
+        return;
       }
 
       pendingPayloadRef.current = stamped;
@@ -329,11 +400,12 @@ export function StudyHubProvider({ children }: { children: React.ReactNode }) {
       if (!seed) return;
       const now = new Date().toISOString();
       persistState((prev) => {
+        const dayDates = getEffectiveDayDatesMap(prev);
         const existing = prev.taskStates[taskId] ?? {
           taskId,
           status: "pending",
           assignedDayNumber: seed.currentDayNumber,
-          assignedDate: seed.currentDate,
+          assignedDate: dayDates[seed.currentDayNumber] ?? seed.currentDate,
           originalDayNumber: seed.originalDayNumber,
           originalDate: seed.originalDate,
           rescheduleReason: seed.rescheduleReason,
@@ -349,16 +421,124 @@ export function StudyHubProvider({ children }: { children: React.ReactNode }) {
         const completionDateIso =
           completionDateOverride ?? getLogicalTodayIso(prev.settings.rolloverHour);
 
+        const nextTaskStates: typeof prev.taskStates = {
+          ...prev.taskStates,
+          [taskId]: {
+            ...existing,
+            status,
+            updatedAt: now,
+          },
+        };
+
         let nextRevisionEvents = prev.revisionEvents;
         const nextProblemStates = { ...prev.problemStates };
 
+        // Two-way sync with LeetCode problemStates
+        if (seed.leetcodeNumbers.length > 0) {
+          for (const lcNum of seed.leetcodeNumbers) {
+            const prob = PROBLEM_BY_NUMBER[lcNum];
+            if (!prob) continue;
+            const curProb = nextProblemStates[lcNum] ?? {
+              leetcodeNumber: lcNum,
+              status: prob.isPreseededAiAssisted ? "ai_assisted" : "not_started",
+              starred: prob.isPreseededAiAssisted,
+              scheduledRevisionDate: null,
+              lastAttemptDate: null,
+              attempts: [],
+            };
+
+            if (status === "completed") {
+              const hasSameDaySolved = curProb.attempts.some(
+                (a) =>
+                  a.attemptDate === completionDateIso &&
+                  a.result === "accepted" &&
+                  a.assistanceLevel === "none"
+              );
+              const nextAttempts = hasSameDaySolved
+                ? curProb.attempts
+                : [
+                    ...curProb.attempts,
+                    {
+                      id: makeId("tsync"),
+                      leetcodeNumber: lcNum,
+                      attemptDate: completionDateIso,
+                      createdAt: now,
+                      result: "accepted" as const,
+                      assistanceLevel: "none" as const,
+                      timeSpentMinutes: Math.max(
+                        15,
+                        Math.round(seed.estimatedMinutes / seed.leetcodeNumbers.length)
+                      ),
+                      notes: "Synced from roadmap task",
+                      taskSyncOrigin: true,
+                    },
+                  ];
+              const evalRes = evaluateProblemMastery(nextAttempts, prob.isPreseededAiAssisted);
+              nextProblemStates[lcNum] = {
+                ...curProb,
+                status: evalRes.status,
+                lastAttemptDate: completionDateIso,
+                attempts: nextAttempts,
+              };
+
+              if (seed.leetcodeNumbers.length > 1) {
+                nextRevisionEvents = upsertRevisionCycleForSource(nextRevisionEvents, {
+                  sourceKey: `lc:${lcNum}`,
+                  sourceKind: "leetcode_problem",
+                  taskId: seed.id,
+                  leetcodeNumber: lcNum,
+                  title: prob.title,
+                  topic: prob.topic,
+                  difficulty: prob.difficulty,
+                  learningTrack: "java_dsa",
+                  completionDateIso,
+                  assistanceLevel: curProb.status === "ai_assisted" ? "ai_assisted" : "none",
+                  settings: revSettings,
+                  nowIso: now,
+                });
+              }
+            } else if (existing.status === "completed") {
+              // Check if another task referencing the same LC problem is still completed
+              const anotherTaskDone = ALL_TASKS.some(
+                (other) =>
+                  other.id !== taskId &&
+                  other.leetcodeNumbers.includes(lcNum) &&
+                  nextTaskStates[other.id]?.status === "completed"
+              );
+              if (!anotherTaskDone) {
+                const filteredAttempts = curProb.attempts.filter((a) => !a.taskSyncOrigin);
+                const evalRes = evaluateProblemMastery(
+                  filteredAttempts,
+                  prob.isPreseededAiAssisted
+                );
+                const latestDt =
+                  filteredAttempts.length > 0
+                    ? filteredAttempts[filteredAttempts.length - 1].attemptDate
+                    : null;
+                nextProblemStates[lcNum] = {
+                  ...curProb,
+                  status: evalRes.status,
+                  lastAttemptDate: latestDt,
+                  attempts: filteredAttempts,
+                };
+                nextRevisionEvents = cancelPendingEventsForUncompletedTask(
+                  nextRevisionEvents,
+                  seed.id,
+                  `lc:${lcNum}`,
+                  now
+                );
+              }
+            }
+          }
+        }
+
         if (status === "completed" && eligibility.eligible) {
           const singleLc = eligibility.leetcodeNumber;
-          const linkedProb = singleLc ? prev.problemStates[singleLc] : undefined;
+          const linkedProb = singleLc ? nextProblemStates[singleLc] : undefined;
           const assistanceLevel: AssistanceLevel =
             linkedProb?.status === "ai_assisted" ? "ai_assisted" : "none";
 
-          nextRevisionEvents = upsertRevisionCycleForSource(prev.revisionEvents, {
+          nextRevisionEvents = upsertRevisionCycleForSource(nextRevisionEvents, {
             sourceKey: eligibility.sourceKey,
             sourceKind: eligibility.sourceKind,
             taskId: seed.id,
@@ -372,37 +552,30 @@ export function StudyHubProvider({ children }: { children: React.ReactNode }) {
             settings: revSettings,
             nowIso: now,
           });
-
-          if (singleLc && nextProblemStates[singleLc]) {
-            const nextPending = nextRevisionEvents
-              .filter((e) => e.leetcodeNumber === singleLc && e.status === "pending")
-              .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
-            if (nextPending[0]) {
-              nextProblemStates[singleLc] = {
-                ...nextProblemStates[singleLc],
-                scheduledRevisionDate: nextPending[0].dueDate,
-              };
-            }
-          }
         } else if (existing.status === "completed" && status !== "completed") {
           nextRevisionEvents = cancelPendingEventsForUncompletedTask(
-            prev.revisionEvents,
+            nextRevisionEvents,
             seed.id,
             eligibility.sourceKey,
             now
           );
         }
 
+        for (const lcNum of seed.leetcodeNumbers) {
+          if (nextProblemStates[lcNum]) {
+            const nextPending = nextRevisionEvents
+              .filter((e) => e.leetcodeNumber === lcNum && e.status === "pending")
+              .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+            nextProblemStates[lcNum] = {
+              ...nextProblemStates[lcNum],
+              scheduledRevisionDate: nextPending[0]?.dueDate ?? null,
+            };
+          }
+        }
+
         return {
           ...prev,
-          taskStates: {
-            ...prev.taskStates,
-            [taskId]: {
-              ...existing,
-              status,
-              updatedAt: now,
-            },
-          },
+          taskStates: nextTaskStates,
           problemStates: nextProblemStates,
           revisionEvents: nextRevisionEvents,
         };
@@ -415,10 +588,13 @@ export function StudyHubProvider({ children }: { children: React.ReactNode }) {
     (taskId: string, targetDayNumber: number, reason?: string) => {
       const seed = TASK_BY_ID[taskId];
       const targetDay = ALL_DAYS.find((d) => d.dayNumber === targetDayNumber);
-      if (!seed || !targetDay || isExamBreakDate(targetDay.date)) return;
+      if (!seed || !targetDay) return;
 
       const now = new Date().toISOString();
       persistState((prev) => {
+        const dayDates = getEffectiveDayDatesMap(prev);
+        const effectiveTargetDate = dayDates[targetDay.dayNumber] ?? targetDay.date;
+        if (isExamBreakDate(effectiveTargetDate)) return prev;
         const existing = prev.taskStates[taskId];
         return {
           ...prev,
@@ -428,7 +604,7 @@ export function StudyHubProvider({ children }: { children: React.ReactNode }) {
               taskId,
               status: "pending",
               assignedDayNumber: targetDay.dayNumber,
-              assignedDate: targetDay.date,
+              assignedDate: effectiveTargetDate,
               originalDayNumber: existing?.originalDayNumber ?? seed.originalDayNumber,
               originalDate: existing?.originalDate ?? seed.originalDate,
               rescheduleReason:
@@ -438,6 +614,182 @@ export function StudyHubProvider({ children }: { children: React.ReactNode }) {
               updatedAt: now,
             },
           },
+        };
+      });
+    },
+    [persistState]
+  );
+
+  const restartRoadmapSchedule = useCallback(
+    (params: { restartDate: string; reason: string; category: MissedDayCategory }) => {
+      persistState((prev) => applyRestartSchedule(prev, params));
+    },
+    [persistState]
+  );
+
+  const markDaysMissedAndShift = useCallback(
+    (params: {
+      startDate: string;
+      endDate?: string;
+      category: MissedDayCategory;
+      reason: string;
+    }) => {
+      persistState((prev) => applyMarkDaysAsMissed(prev, params));
+    },
+    [persistState]
+  );
+
+  const undoScheduleAdjustment = useCallback(() => {
+    persistState((prev) => undoLatestScheduleAdjustment(prev));
+  }, [persistState]);
+
+  const toggleLeetCodeCompletion = useCallback(
+    (leetcodeNumber: number, completed: boolean) => {
+      const prob = PROBLEM_BY_NUMBER[leetcodeNumber];
+      if (!prob) return;
+      const now = new Date().toISOString();
+      persistState((prev) => {
+        const todayIso = getLogicalTodayIso(prev.settings.rolloverHour);
+        const revSettings = prev.settings.revision ?? DEFAULT_REVISION_SETTINGS;
+        const dayDates = getEffectiveDayDatesMap(prev);
+        const current = prev.problemStates[leetcodeNumber] ?? {
+          leetcodeNumber,
+          status: prob.isPreseededAiAssisted ? "ai_assisted" : "not_started",
+          starred: prob.isPreseededAiAssisted,
+          scheduledRevisionDate: null,
+          lastAttemptDate: null,
+          attempts: [],
+        };
+
+        const nextTaskStates = { ...prev.taskStates };
+        let nextRevisionEvents = prev.revisionEvents;
+        const sourceKey = `lc:${leetcodeNumber}`;
+        let nextProblemState: typeof current;
+
+        if (completed) {
+          const alreadyToday = current.attempts.some(
+            (a) =>
+              a.attemptDate === todayIso &&
+              a.result === "accepted" &&
+              a.assistanceLevel === "none"
+          );
+          const nextAttempts = alreadyToday
+            ? current.attempts
+            : [
+                ...current.attempts,
+                {
+                  id: makeId("tsync"),
+                  leetcodeNumber,
+                  attemptDate: todayIso,
+                  createdAt: now,
+                  result: "accepted" as const,
+                  assistanceLevel: "none" as const,
+                  timeSpentMinutes: 25,
+                  notes: "Completed via synchronized checkbox",
+                  taskSyncOrigin: true,
+                },
+              ];
+          const evaluation = evaluateProblemMastery(nextAttempts, prob.isPreseededAiAssisted);
+          nextRevisionEvents = upsertRevisionCycleForSource(nextRevisionEvents, {
+            sourceKey,
+            sourceKind: "leetcode_problem",
+            taskId: null,
+            leetcodeNumber,
+            title: prob.title,
+            topic: prob.topic,
+            difficulty: prob.difficulty,
+            learningTrack: "java_dsa",
+            completionDateIso: todayIso,
+            assistanceLevel: current.status === "ai_assisted" ? "ai_assisted" : "none",
+            settings: revSettings,
+            nowIso: now,
+          });
+          const pending = nextRevisionEvents
+            .filter((e) => e.sourceKey === sourceKey && e.status === "pending")
+            .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+          nextProblemState = {
+            ...current,
+            status: evaluation.status,
+            lastAttemptDate: todayIso,
+            scheduledRevisionDate: pending[0]?.dueDate ?? null,
+            attempts: nextAttempts,
+          };
+
+          // Complete matching single-problem roadmap tasks (or multi-problem tasks if all siblings are solved)
+          for (const seed of ALL_TASKS) {
+            if (!seed.leetcodeNumbers.includes(leetcodeNumber)) continue;
+            const rec = nextTaskStates[seed.id] ?? {
+              taskId: seed.id,
+              status: "pending" as const,
+              assignedDayNumber: seed.currentDayNumber,
+              assignedDate: dayDates[seed.currentDayNumber] ?? seed.currentDate,
+              originalDayNumber: seed.originalDayNumber,
+              originalDate: seed.originalDate,
+              rescheduleReason: seed.rescheduleReason,
+              actualMinutes: 0,
+              updatedAt: now,
+            };
+            const allSolved = seed.leetcodeNumbers.every((num) => {
+              if (num === leetcodeNumber) return true;
+              const st = prev.problemStates[num]?.status;
+              return st === "accepted_independently" || st === "independently_mastered";
+            });
+            if (allSolved && rec.status !== "completed") {
+              nextTaskStates[seed.id] = { ...rec, status: "completed", updatedAt: now };
+            }
+          }
+        } else {
+          // Uncheck: remove checkbox-synced attempts (preserve genuine logged revision/manual attempts),
+          // unmark linked roadmap task(s), and cancel pending future revision events cleanly.
+          const remainingAttempts = current.attempts.filter((a) => !a.taskSyncOrigin);
+          const evaluation = evaluateProblemMastery(remainingAttempts, prob.isPreseededAiAssisted);
+          const latestDt =
+            remainingAttempts.length > 0
+              ? remainingAttempts[remainingAttempts.length - 1].attemptDate
+              : null;
+
+          for (const seed of ALL_TASKS) {
+            if (!seed.leetcodeNumbers.includes(leetcodeNumber)) continue;
+            const rec = nextTaskStates[seed.id];
+            if (rec && rec.status === "completed") {
+              nextTaskStates[seed.id] = { ...rec, status: "pending", updatedAt: now };
+            }
+            nextRevisionEvents = cancelPendingEventsForUncompletedTask(
+              nextRevisionEvents,
+              seed.id,
+              sourceKey,
+              now
+            );
+          }
+
+          nextRevisionEvents = cancelPendingEventsForUncompletedTask(
+            nextRevisionEvents,
+            `lc-${leetcodeNumber}`,
+            sourceKey,
+            now
+          );
+
+          const pending = nextRevisionEvents
+            .filter((e) => e.sourceKey === sourceKey && e.status === "pending")
+            .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+
+          nextProblemState = {
+            ...current,
+            status: evaluation.status,
+            lastAttemptDate: latestDt,
+            scheduledRevisionDate: pending[0]?.dueDate ?? null,
+            attempts: remainingAttempts,
+          };
+        }
+
+        return {
+          ...prev,
+          taskStates: nextTaskStates,
+          problemStates: {
+            ...prev.problemStates,
+            [leetcodeNumber]: nextProblemState,
+          },
+          revisionEvents: nextRevisionEvents,
         };
       });
     },
@@ -457,6 +809,7 @@ export function StudyHubProvider({ children }: { children: React.ReactNode }) {
       if (!prob) return;
       const now = new Date().toISOString();
       persistState((prev) => {
+        const dayDates = getEffectiveDayDatesMap(prev);
         const current = prev.problemStates[params.leetcodeNumber] ?? {
           leetcodeNumber: params.leetcodeNumber,
           status: prob.isPreseededAiAssisted ? "ai_assisted" : "not_started",
@@ -497,6 +850,7 @@ export function StudyHubProvider({ children }: { children: React.ReactNode }) {
         const sourceKey = `lc:${params.leetcodeNumber}`;
         let nextRevisionEvents = prev.revisionEvents;
         let nextScheduledDate = current.scheduledRevisionDate;
+        const nextTaskStates = { ...prev.taskStates };
 
         if (evaluation.isMastered) {
           nextRevisionEvents = prev.revisionEvents.map((ev) =>
@@ -562,8 +916,39 @@ export function StudyHubProvider({ children }: { children: React.ReactNode }) {
           }
         }
 
+        // Sync accepted LeetCode attempts back into matching roadmap tasks
+        if (params.result === "accepted") {
+          for (const seed of ALL_TASKS) {
+            if (!seed.leetcodeNumbers.includes(params.leetcodeNumber)) continue;
+            const rec = nextTaskStates[seed.id] ?? {
+              taskId: seed.id,
+              status: "pending" as const,
+              assignedDayNumber: seed.currentDayNumber,
+              assignedDate: dayDates[seed.currentDayNumber] ?? seed.currentDate,
+              originalDayNumber: seed.originalDayNumber,
+              originalDate: seed.originalDate,
+              rescheduleReason: seed.rescheduleReason,
+              actualMinutes: 0,
+              updatedAt: now,
+            };
+            const allSolved = seed.leetcodeNumbers.every((num) => {
+              if (num === params.leetcodeNumber) return true;
+              const st = prev.problemStates[num]?.status;
+              return (
+                st === "accepted_independently" ||
+                st === "independently_mastered" ||
+                st === "ai_assisted"
+              );
+            });
+            if (allSolved && rec.status !== "completed") {
+              nextTaskStates[seed.id] = { ...rec, status: "completed", updatedAt: now };
+            }
+          }
+        }
+
         return {
           ...prev,
+          taskStates: nextTaskStates,
           problemStates: {
             ...prev.problemStates,
             [params.leetcodeNumber]: {
@@ -926,23 +1311,29 @@ export function StudyHubProvider({ children }: { children: React.ReactNode }) {
   );
 
   const saveDailyNote = useCallback(
-    (dayNumber: number, content: string, errorLog = "") => {
+    (dayNumber: number, content: string, errorLog?: string) => {
       const day = ALL_DAYS.find((d) => d.dayNumber === dayNumber);
       if (!day) return;
       const now = new Date().toISOString();
-      persistState((prev) => ({
-        ...prev,
-        dailyNotes: {
-          ...prev.dailyNotes,
-          [dayNumber]: {
-            dayNumber,
-            date: day.date,
-            content,
-            errorLog: errorLog || prev.dailyNotes[dayNumber]?.errorLog || "",
-            updatedAt: now,
+      persistState((prev) => {
+        const dayDates = getEffectiveDayDatesMap(prev);
+        return {
+          ...prev,
+          dailyNotes: {
+            ...prev.dailyNotes,
+            [dayNumber]: {
+              dayNumber,
+              date: dayDates[dayNumber] ?? day.date,
+              content,
+              errorLog:
+                typeof errorLog === "string"
+                  ? errorLog
+                  : prev.dailyNotes[dayNumber]?.errorLog ?? "",
+              updatedAt: now,
+            },
           },
-        },
-      }));
+        };
+      });
     },
     [persistState]
   );
@@ -1201,12 +1592,18 @@ export function StudyHubProvider({ children }: { children: React.ReactNode }) {
         state,
         analytics,
         syncStatus,
+        syncError,
         storageMode,
         userEmail,
         isHydrated,
         timer,
+        retrySync,
         updateTaskStatus,
         rescheduleTask,
+        restartRoadmapSchedule,
+        markDaysMissedAndShift,
+        undoScheduleAdjustment,
+        toggleLeetCodeCompletion,
         logProblemAttempt,
         toggleProblemStar,
         scheduleProblemRevision,

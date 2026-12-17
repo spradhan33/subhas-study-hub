@@ -10,6 +10,7 @@ export interface ProductiveDayCellProps {
   isToday?: boolean;
   isSelected?: boolean;
   isExamBreak?: boolean;
+  isMissed?: boolean;
   href?: string;
   onClick?: () => void;
   size?: "sm" | "md" | "lg";
@@ -17,9 +18,9 @@ export interface ProductiveDayCellProps {
 }
 
 /**
- * Signature Unslop Component:
- * Graph-paper cell filling upward from the bottom edge according to task completion (0–100%).
- * Used exclusively in the 75-Day Matrix, Roadmap, and Activity Heatmap.
+ * Signature Graph-paper Cell:
+ * Fills upward from the bottom edge according to task completion (0–100%).
+ * Shows EX for exam break and MS for missed days.
  */
 export function ProductiveDayCell({
   dayNumber,
@@ -28,6 +29,7 @@ export function ProductiveDayCell({
   isToday = false,
   isSelected = false,
   isExamBreak = false,
+  isMissed = false,
   href,
   onClick,
   size = "md",
@@ -45,17 +47,31 @@ export function ProductiveDayCell({
   const baseTooltip =
     title ??
     (isExamBreak
-      ? `${date} — College examination break (no study activities)`
-      : `Day ${dayNumber ?? "?"} (${date}) — ${clamped}% completed`);
+      ? `${date} — College examination break`
+      : isMissed
+        ? `${date} — Missed day (shifted)`
+        : `Day ${dayNumber ?? "?"} (${date}) — ${clamped}% completed`);
 
   if (isExamBreak) {
     return (
       <div
         title={baseTooltip}
         aria-label={baseTooltip}
-        className={`${sizeClass} relative flex items-center justify-center rounded-[4px] border border-desk-border-strong bg-exam-hatch text-desk-mute font-mono-num select-none`}
+        className={`${sizeClass} relative flex items-center justify-center rounded-[6px] border border-desk-border-strong bg-exam-hatch text-desk-mute font-mono-num select-none`}
       >
         <span className="text-[9px]">EX</span>
+      </div>
+    );
+  }
+
+  if (isMissed) {
+    return (
+      <div
+        title={baseTooltip}
+        aria-label={baseTooltip}
+        className={`${sizeClass} relative flex items-center justify-center rounded-[6px] border border-desk-danger/35 bg-desk-danger-soft text-desk-danger font-mono-num select-none`}
+      >
+        <span className="text-[9px]">MS</span>
       </div>
     );
   }
@@ -69,11 +85,11 @@ export function ProductiveDayCell({
 
   const content = (
     <div
-      className={`${sizeClass} btn-press relative overflow-hidden rounded-[4px] border bg-desk-surface bg-graph-cell font-mono-num ${
+      className={`${sizeClass} btn-press relative overflow-hidden rounded-[6px] border bg-desk-surface bg-graph-cell font-mono-num ${
         isSelected
           ? "border-desk-amber ring-1 ring-desk-amber"
           : isToday
-            ? "border-desk-ink"
+            ? "border-desk-amber ring-1 ring-desk-amber/40"
             : "border-desk-border hover:border-desk-border-strong"
       }`}
       title={baseTooltip}
@@ -85,7 +101,7 @@ export function ProductiveDayCell({
       />
       <span
         className={`relative z-10 flex h-full w-full items-center justify-center font-medium ${
-          clamped >= 60 ? "text-[#141415]" : "text-desk-ink"
+          clamped >= 60 ? "text-white" : "text-desk-ink"
         }`}
       >
         {dayNumber ?? ""}

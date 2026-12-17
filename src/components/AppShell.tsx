@@ -20,6 +20,7 @@ import {
   Moon,
   Clock,
   LogOut,
+  RefreshCw,
 } from "lucide-react";
 import { useStudyHub } from "@/context/StudyHubContext";
 import { InstallAppButton } from "@/components/InstallAppButton";
@@ -29,22 +30,24 @@ const NAV_ITEMS = [
   { href: "/", label: "Home", icon: Home },
   { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
   { href: "/today", label: "Today", icon: CheckSquare },
-  { href: "/roadmap", label: "75-day roadmap", icon: Map },
-  { href: "/leetcode", label: "LeetCode tracker", icon: Code2 },
-  { href: "/revision", label: "Revision center", icon: RotateCcw },
-  { href: "/sharpener", label: "Sharpener DS", icon: GraduationCap },
+  { href: "/roadmap", label: "Roadmap", icon: Map },
+  { href: "/leetcode", label: "LeetCode", icon: Code2 },
+  { href: "/revision", label: "Revision", icon: RotateCcw },
+  { href: "/sharpener", label: "Sharpener", icon: GraduationCap },
   { href: "/calendar", label: "Calendar", icon: Calendar },
   { href: "/analytics", label: "Analytics", icon: BarChart3 },
-  { href: "/settings", label: "Settings and backup", icon: Settings },
+  { href: "/settings", label: "Settings", icon: Settings },
 ];
 
 export function AppShell({
   title,
   subtitle,
+  headerAction,
   children,
 }: {
   title: string;
   subtitle?: string;
+  headerAction?: React.ReactNode;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -53,8 +56,10 @@ export function AppShell({
     state,
     analytics,
     syncStatus,
+    syncError,
     storageMode,
     timer,
+    retrySync,
     updateSettings,
   } = useStudyHub();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -100,16 +105,16 @@ export function AppShell({
       >
         Skip to main content
       </a>
-      {/* Desktop Sidebar (256px, sticky viewport height) */}
-      <aside className="hidden h-screen w-[256px] shrink-0 flex-col border-r border-desk-border bg-desk-sidebar lg:sticky lg:top-0 lg:flex">
+      {/* Desktop Sidebar (248px, frosted glass rail) */}
+      <aside className="glass-sidebar hidden h-screen w-[248px] shrink-0 flex-col border-r border-desk-border lg:sticky lg:top-0 lg:flex">
         <div className="border-b border-desk-border px-4 py-4">
-          <Link href="/" className="flex items-center gap-2.5 rounded-[8px]">
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] border border-desk-border-strong bg-desk-surface font-mono-num text-xs font-medium text-desk-amber">
+          <Link href="/" prefetch={false} className="flex items-center gap-2.5 rounded-[8px]">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-desk-amber text-xs font-semibold text-white shadow-sm">
               S
             </span>
             <div className="min-w-0">
-              <div className="truncate text-sm font-medium text-desk-ink">
-                Subha&apos;s Study Hub
+              <div className="truncate text-sm font-semibold text-desk-ink">
+                Study Hub
               </div>
               <div className="font-mono-num text-xs text-desk-mute">
                 Day {analytics.currentDayNumber}/75 · {analytics.overallDsa.completionPct}%
@@ -132,12 +137,12 @@ export function AppShell({
               <Link
                 key={item.href}
                 href={item.href}
+                prefetch={false}
                 aria-current={active ? "page" : undefined}
-                className={`btn-press flex h-[36px] items-center gap-2.5 rounded-[8px] px-2.5 text-sm ${
-                  active
-                    ? "bg-desk-elevated font-medium text-desk-ink border border-desk-border"
-                    : "text-desk-secondary hover:bg-desk-surface hover:text-desk-ink"
-                }`}
+                className={`btn-press flex h-[36px] items-center gap-2.5 rounded-[10px] px-2.5 text-sm ${active
+                  ? "glass-pill font-medium text-desk-ink"
+                  : "text-desk-secondary hover:bg-desk-surface/60 hover:text-desk-ink"
+                  }`}
               >
                 <span className="flex h-4 w-4 shrink-0 items-center justify-center">
                   <Icon
@@ -149,11 +154,10 @@ export function AppShell({
                 <span className="truncate">{item.label}</span>
                 {item.href === "/revision" && analytics.revision.activeQueueCount > 0 && (
                   <span
-                    className={`ml-auto font-mono-num text-xs ${
-                      analytics.revision.overdueCount + analytics.revision.dueTodayCount > 0
-                        ? "text-desk-amber font-medium"
-                        : "text-desk-mute"
-                    }`}
+                    className={`ml-auto font-mono-num text-xs ${analytics.revision.overdueCount + analytics.revision.dueTodayCount > 0
+                      ? "text-desk-amber font-medium"
+                      : "text-desk-mute"
+                      }`}
                   >
                     {analytics.revision.activeQueueCount}
                   </span>
@@ -215,10 +219,10 @@ export function AppShell({
             className="fixed inset-0 bg-black/60"
             onClick={() => setMobileOpen(false)}
           />
-          <aside className="relative z-10 flex w-72 flex-col border-r border-desk-border bg-desk-sidebar">
+          <aside className="glass-sidebar relative z-10 flex w-72 flex-col border-r border-desk-border">
             <div className="flex h-14 items-center justify-between border-b border-desk-border px-4">
-              <span className="text-sm font-medium text-desk-ink">
-                Subha&apos;s Study Hub
+              <span className="text-sm font-semibold text-desk-ink">
+                Study Hub
               </span>
               <button
                 type="button"
@@ -240,13 +244,13 @@ export function AppShell({
                   <Link
                     key={item.href}
                     href={item.href}
+                    prefetch={false}
                     aria-current={active ? "page" : undefined}
                     onClick={() => setMobileOpen(false)}
-                    className={`flex h-11 items-center gap-3 rounded-[8px] px-3 text-sm ${
-                      active
-                        ? "bg-desk-elevated font-medium text-desk-ink border border-desk-border"
-                        : "text-desk-secondary hover:bg-desk-surface hover:text-desk-ink"
-                    }`}
+                    className={`flex h-11 items-center gap-3 rounded-[10px] px-3 text-sm ${active
+                      ? "glass-pill font-medium text-desk-ink"
+                      : "text-desk-secondary hover:bg-desk-surface/60 hover:text-desk-ink"
+                      }`}
                   >
                     <Icon
                       className={`h-4 w-4 ${active ? "text-desk-amber" : "text-desk-mute"}`}
@@ -283,21 +287,21 @@ export function AppShell({
 
       {/* Main Content Column */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-desk-border bg-desk-bg/95 px-4 backdrop-blur-sm sm:px-8">
+        <header className="glass-sidebar sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-desk-border px-4 sm:px-8">
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
               aria-label="Open navigation menu"
               onClick={() => setMobileOpen(true)}
-              className="flex h-10 w-10 items-center justify-center rounded-[8px] border border-desk-border text-desk-ink lg:hidden"
+              className="flex h-10 w-10 items-center justify-center rounded-[10px] border border-desk-border bg-desk-elevated text-desk-ink lg:hidden"
             >
               <Menu className="h-4 w-4" strokeWidth={1.5} />
             </button>
             <span className="truncate font-mono-num text-xs text-desk-mute">
-              Day {analytics.currentDayNumber} of 75 ·{" "}
+              Day {analytics.currentDayNumber}/75 ·{" "}
               <span className="sm:hidden">{analytics.daysRemainingToEnd}d left</span>
               <span className="hidden sm:inline">
-                {analytics.daysRemainingToEnd} days left after today ({analytics.daysRemainingToEnd + 1} calendar dates incl. today)
+                {analytics.daysRemainingToEnd} days left · ends {analytics.effectiveEndDate}
               </span>
             </span>
           </div>
@@ -306,11 +310,12 @@ export function AppShell({
             {timer.status !== "idle" && (
               <Link
                 href="/today"
-                className="inline-flex h-8 items-center gap-1.5 rounded-[8px] border border-desk-amber/40 bg-desk-amber-soft px-2.5 font-mono-num text-xs text-desk-amber"
+                prefetch={false}
+                className="inline-flex h-8 items-center gap-1.5 rounded-[10px] border border-desk-amber/40 bg-desk-amber-soft px-2.5 font-mono-num text-xs text-desk-amber"
               >
                 <Clock className="h-4 w-4" strokeWidth={1.5} />
                 {String(timerMin).padStart(2, "0")}:{String(timerSec).padStart(2, "0")}
-                {timer.status === "paused" ? " (paused)" : ""}
+                {timer.status === "paused" ? " · paused" : ""}
               </Link>
             )}
             <InstallAppButton compact />
@@ -322,13 +327,30 @@ export function AppShell({
           tabIndex={-1}
           className="mx-auto w-full max-w-[1320px] flex-1 px-4 py-6 outline-none sm:px-8 sm:py-8"
         >
-          <div className="mb-6 space-y-1">
-            <h1 className="text-2xl font-medium tracking-[-0.015em] text-desk-ink sm:text-[28px] sm:leading-[1.15]">
-              {title}
-            </h1>
-            {subtitle && (
-              <p className="text-sm text-desk-secondary">{subtitle}</p>
-            )}
+          {syncError && (
+            <div className="glass-pill mb-5 flex flex-wrap items-center justify-between gap-2 border-desk-amber/40 bg-desk-amber-soft px-4 py-2.5 text-xs">
+              <span className="text-desk-ink">{syncError}</span>
+              <button
+                type="button"
+                onClick={() => void retrySync()}
+                className="btn-press inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-desk-border bg-desk-elevated px-2.5 font-medium text-desk-ink"
+              >
+                <RefreshCw className="h-3 w-3" strokeWidth={1.5} />
+                <span>Retry</span>
+              </button>
+            </div>
+          )}
+
+          <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+            <div className="space-y-1">
+              <h1 className="text-2xl font-semibold tracking-[-0.02em] text-desk-ink sm:text-[28px] sm:leading-[1.15]">
+                {title}
+              </h1>
+              {subtitle && (
+                <p className="text-xs text-desk-secondary">{subtitle}</p>
+              )}
+            </div>
+            {headerAction && <div className="shrink-0">{headerAction}</div>}
           </div>
           {children}
         </main>

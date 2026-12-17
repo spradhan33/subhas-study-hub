@@ -11,10 +11,10 @@ export async function GET() {
     }
     return NextResponse.json(res);
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed to load state" },
-      { status: 500 }
-    );
+    const msg = err instanceof Error ? err.message : "Failed to load state";
+    const isTimeout =
+      msg.toLowerCase().includes("abort") || msg.toLowerCase().includes("timeout");
+    return NextResponse.json({ error: msg }, { status: isTimeout ? 503 : 500 });
   }
 }
 

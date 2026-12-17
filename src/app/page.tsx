@@ -16,8 +16,9 @@ import {
 import { useStudyHub } from "@/context/StudyHubContext";
 import { InstallAppButton } from "@/components/InstallAppButton";
 import { ProductiveDayCell } from "@/components/ProductiveDayCell";
+import { SemiRadialGauge } from "@/components/StudyCharts";
 import { getDayByNumber } from "@/lib/roadmap";
-import { EXAM_BREAK_LABEL, formatReadableDate } from "@/lib/schedule";
+import { formatReadableDate } from "@/lib/schedule";
 
 export default function PersonalHomePage() {
   const { state, analytics, syncStatus, updateSettings } = useStudyHub();
@@ -26,66 +27,60 @@ export default function PersonalHomePage() {
     (d) => d.dayNumber === analytics.currentDayNumber
   );
 
-  const daysAfterToday = analytics.daysRemainingToEnd;
-  const calendarDatesInclusive = daysAfterToday + 1;
-  const moduleCount = analytics.sharpener.totalModules;
-  const moduleLabel = `${moduleCount} ${moduleCount === 1 ? "module" : "modules"}`;
-
   const workspaces = [
     {
       href: "/today",
       icon: BookOpen,
-      title: "Today's workspace",
-      detail: "Sigma 9.0 lessons, Apna/Striver practice, NQT full programs, and timer",
+      title: "Today",
+      detail: "Java, DSA, LeetCode, Sharpener & timer",
       meta: `Day ${analytics.currentDayNumber}`,
     },
     {
       href: "/leetcode",
       icon: Code2,
-      title: "LeetCode tracker",
-      detail: "263 roadmap problems with attempt history and 2-solve, 3-day mastery rules",
-      meta: `${analytics.leetcode.totalCatalog} problems`,
+      title: "LeetCode",
+      detail: "263 problems · 2-solve mastery",
+      meta: `${analytics.leetcode.independentSolved} solved`,
     },
     {
       href: "/revision",
       icon: RotateCcw,
-      title: "Revision center",
-      detail: "Spaced repetition (1, 3, 7, 14, 30d), AI-assisted queue, and 2-solve mastery",
-      meta: `${analytics.revision.activeQueueCount} scheduled`,
+      title: "Revision",
+      detail: "R1–R5 spaced repetition queue",
+      meta: `${analytics.revision.activeQueueCount} active`,
     },
     {
       href: "/sharpener",
       icon: GraduationCap,
-      title: "Sharpener Data Science",
-      detail: "Editable course modules, lesson links, assignments, and weekly cadence",
-      meta: moduleLabel,
+      title: "Sharpener",
+      detail: "Data Science modules & assignments",
+      meta: `${analytics.sharpener.totalModules} modules`,
     },
     {
       href: "/calendar",
       icon: Calendar,
-      title: "Study calendar",
-      detail: "28 Nov 2026 – 17 Feb 2027 schedule with 3–9 Dec exam break isolated",
-      meta: "75 days",
+      title: "Calendar",
+      detail: "Exam break & missed-day shifts",
+      meta: analytics.effectiveEndDate,
     },
     {
       href: "/analytics",
       icon: BarChart3,
-      title: "Preparation telemetry",
-      detail: "Weekly task velocity, study hours, LeetCode mastery, and consistency heatmap",
-      meta: `${(analytics.studyTime.totalMinutes / 60).toFixed(1)}h logged`,
+      title: "Analytics",
+      detail: "Streaks, velocity & telemetry",
+      meta: `${(analytics.studyTime.totalMinutes / 60).toFixed(1)}h`,
     },
   ];
 
   return (
     <div className="min-h-screen bg-desk-bg text-desk-ink">
-      {/* Quiet 56px Top Header */}
-      <header className="border-b border-desk-border bg-desk-bg">
+      <header className="glass-sidebar sticky top-0 z-30 border-b border-desk-border">
         <div className="mx-auto flex h-14 max-w-[1320px] items-center justify-between gap-4 px-4 sm:px-8">
           <Link href="/" className="flex min-w-0 items-center gap-2.5">
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] border border-desk-border-strong bg-desk-surface font-mono-num text-xs font-medium text-desk-amber">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-desk-amber text-xs font-semibold text-white">
               S
             </span>
-            <span className="truncate text-base font-medium text-desk-ink">
+            <span className="truncate text-sm font-semibold text-desk-ink">
               Subha&apos;s Study Hub
             </span>
           </Link>
@@ -98,269 +93,182 @@ export default function PersonalHomePage() {
                   theme: state.settings.theme === "dark" ? "light" : "dark",
                 })
               }
-              aria-label="Toggle color theme"
-              className="btn-press inline-flex h-8 items-center gap-1.5 rounded-[8px] border border-desk-border bg-desk-elevated px-2.5 text-xs text-desk-secondary hover:text-desk-ink"
+              aria-label="Toggle theme"
+              className="btn-press flex h-9 w-9 items-center justify-center rounded-[10px] border border-desk-border bg-desk-elevated text-desk-secondary hover:text-desk-ink"
             >
               {state.settings.theme === "dark" ? (
-                <>
-                  <Sun className="h-4 w-4 text-desk-mute" strokeWidth={1.5} />
-                  <span>Light</span>
-                </>
+                <Sun className="h-4 w-4" strokeWidth={1.5} />
               ) : (
-                <>
-                  <Moon className="h-4 w-4 text-desk-mute" strokeWidth={1.5} />
-                  <span>Dark</span>
-                </>
+                <Moon className="h-4 w-4" strokeWidth={1.5} />
               )}
             </button>
             <InstallAppButton compact />
+            <Link
+              href="/today"
+              className="btn-press inline-flex h-9 items-center gap-1.5 rounded-[10px] bg-desk-btn-primary px-3.5 text-xs font-medium text-desk-btn-primary-ink"
+            >
+              <span>Today</span>
+              <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.5} />
+            </Link>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-[1320px] space-y-12 px-4 py-10 sm:px-8 sm:py-16">
-        {/* Asymmetric Hero: Editorial Left + Live 75-Day Logbook Matrix Right */}
-        <section className="grid gap-10 lg:grid-cols-[1.1fr_1fr] lg:items-center">
-          <div className="min-w-0 space-y-6">
-            <div className="flex flex-wrap items-center gap-2 font-mono-num text-xs text-desk-secondary">
-              <span className="text-desk-amber">
-                {analytics.isTodayExamBreak
-                  ? EXAM_BREAK_LABEL
-                  : `Productive day ${analytics.currentDayNumber} of 75`}
-              </span>
-              <span className="text-desk-mute">·</span>
-              <span>{formatReadableDate(analytics.logicalTodayIso)}</span>
-              <span className="text-desk-mute">·</span>
-              <span className="text-desk-mute">
-                {syncStatus === "synced_cloud" ? "Cloud synced" : "Local DB"}
-              </span>
+      <main className="mx-auto max-w-[1320px] space-y-8 px-4 py-8 sm:px-8 sm:py-12">
+        {/* Asymmetric Hero (60 / 40) */}
+        <section className="grid gap-6 lg:grid-cols-[1.35fr_1fr] lg:items-center">
+          <div className="space-y-5">
+            <div className="glass-pill inline-flex items-center gap-2 px-3 py-1 font-mono-num text-xs text-desk-secondary">
+              <span className="h-2 w-2 rounded-full bg-desk-emerald" />
+              <span>Day {analytics.currentDayNumber}/75</span>
+              <span>·</span>
+              <span>{analytics.daysRemainingToEnd}d left</span>
             </div>
 
-            <h1 className="text-[36px] font-medium leading-[1.06] tracking-[-0.025em] text-desk-ink sm:text-[52px]">
-              75 days of Java, DSA, and Data Science
+            <h1 className="text-3xl font-semibold tracking-[-0.025em] text-desk-ink sm:text-5xl sm:leading-[1.08]">
+              Study workspace
             </h1>
 
-            <p className="max-w-xl text-base leading-relaxed text-desk-secondary sm:text-lg">
-              Subha&apos;s personal placement-preparation logbook from 28 November 2026 to 17 February 2027, tracking daily assignments, independent LeetCode mastery, Sharpener modules, and real study hours.
+            <p className="max-w-lg text-sm text-desk-secondary">
+              75-day Java + DSA placement prep, LeetCode mastery, Sharpener Data Science, and spaced revisions.
             </p>
 
-            {/* Exactly 1 Primary + 1 Secondary Action */}
-            <div className="flex flex-wrap items-center gap-3 pt-1">
+            <div className="flex flex-wrap gap-3">
               <Link
-                href="/dashboard"
-                className="btn-press inline-flex h-11 items-center gap-2 rounded-[8px] bg-desk-btn-primary px-5 text-sm font-medium text-desk-btn-primary-ink hover:opacity-90"
+                href="/today"
+                className="btn-press inline-flex h-10 items-center gap-2 rounded-[10px] bg-desk-btn-primary px-5 text-xs font-medium text-desk-btn-primary-ink"
               >
-                <span>Open my dashboard</span>
+                <span>Open Today</span>
                 <ArrowRight className="h-4 w-4" strokeWidth={1.5} />
               </Link>
               <Link
-                href="/today"
-                className="btn-press inline-flex h-11 items-center gap-2 rounded-[8px] border border-desk-border-strong bg-desk-elevated px-5 text-sm font-medium text-desk-ink hover:border-desk-amber"
+                href="/dashboard"
+                className="btn-press inline-flex h-10 items-center rounded-[10px] border border-desk-border-strong bg-desk-elevated px-5 text-xs font-medium text-desk-ink hover:border-desk-amber"
               >
-                <span>Today&apos;s workspace</span>
+                Overview
               </Link>
             </div>
           </div>
 
-          {/* Moment: Live Logbook Preview Panel */}
-          <div className="logbook-panel min-w-0 p-6 space-y-6">
-            <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-desk-border pb-4">
-              <div>
-                <div className="text-xs text-desk-secondary">
-                  Countdown to Day 75 (17 Feb 2027)
-                </div>
-                <div className="mt-1 font-mono-num text-[32px] font-medium leading-none text-desk-amber">
-                  {daysAfterToday} days
-                </div>
-                <div className="mt-1.5 font-mono-num text-xs text-desk-mute">
-                  {daysAfterToday} days remaining after today · {calendarDatesInclusive} calendar dates incl. today
-                </div>
-              </div>
-              <Link
-                href="/roadmap"
-                className="font-mono-num text-xs text-desk-secondary hover:text-desk-amber"
-              >
-                Full roadmap &rarr;
-              </Link>
+          <div className="glass-panel p-6 space-y-5">
+            <div className="flex items-center justify-between border-b border-desk-border pb-3">
+              <span className="text-xs font-medium text-desk-secondary">Progress</span>
+              <span className="font-mono-num text-xs text-desk-mute">
+                {syncStatus === "synced_cloud" ? "Cloud synced" : "Saved"}
+              </span>
             </div>
 
-            {/* Clean Typographic Progress Strip (No nested boxes) */}
-            <div className="grid grid-cols-2 gap-6 sm:grid-cols-4">
-              <div>
-                <div className="text-xs text-desk-mute">Java + DSA</div>
-                <div className="mt-1 font-mono-num text-2xl font-medium text-desk-ink">
-                  {analytics.overallDsa.completionPct}%
+            <div className="grid grid-cols-[auto_1fr] items-center gap-6">
+              <SemiRadialGauge
+                pct={analytics.overallDsa.completionPct}
+                label="Roadmap"
+                sublabel={`${analytics.overallDsa.completedTasks}/${analytics.overallDsa.totalTasks}`}
+                tone="emerald"
+              />
+              <div className="space-y-2.5 font-mono-num text-xs">
+                <div className="flex justify-between">
+                  <span className="text-desk-secondary">Day {analytics.currentDayNumber}</span>
+                  <span className="text-desk-ink font-medium">{currentSummary?.completionPct ?? 0}%</span>
                 </div>
-                <div className="font-mono-num text-xs text-desk-mute">
-                  {analytics.overallDsa.completedTasks}/{analytics.overallDsa.totalTasks}
+                <div className="flex justify-between">
+                  <span className="text-desk-secondary">Streak</span>
+                  <span className="text-desk-amber font-medium">{analytics.consistency.currentStreak}d</span>
                 </div>
-              </div>
-              <div>
-                <div className="text-xs text-desk-mute">Sharpener</div>
-                <div className="mt-1 font-mono-num text-2xl font-medium text-desk-ink">
-                  {analytics.sharpener.completionPct}%
+                <div className="flex justify-between">
+                  <span className="text-desk-secondary">Mastered</span>
+                  <span className="text-desk-emerald font-medium">
+                    {analytics.leetcode.independentlyMastered}/{analytics.leetcode.totalCatalog}
+                  </span>
                 </div>
-                <div className="font-mono-num text-xs text-desk-mute">
-                  {analytics.sharpener.totalItems === 0
-                    ? moduleLabel
-                    : `${analytics.sharpener.completedItems}/${analytics.sharpener.totalItems}`}
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-desk-mute">Solved alone</div>
-                <div className="mt-1 font-mono-num text-2xl font-medium text-desk-emerald">
-                  {analytics.leetcode.independentSolved}
-                </div>
-                <div className="font-mono-num text-xs text-desk-mute">
-                  {analytics.leetcode.independentlyMastered} mastered
-                </div>
-              </div>
-              <div>
-                <div className="text-xs text-desk-mute">Revision queue</div>
-                <div className="mt-1 font-mono-num text-2xl font-medium text-desk-amber">
-                  {analytics.revision.activeQueueCount}
-                </div>
-                <div className="font-mono-num text-xs text-desk-mute">
-                  {analytics.revision.dueTodayCount + analytics.revision.overdueCount} due · {analytics.leetcode.aiAssisted} AI
+                <div className="flex justify-between">
+                  <span className="text-desk-secondary">Revisions</span>
+                  <span className="text-desk-ink">{analytics.revision.dueTodayCount + analytics.revision.overdueCount} due</span>
                 </div>
               </div>
             </div>
 
-            {/* Signature: 75-Day Graph-Paper Matrix */}
-            <div className="space-y-2.5 border-t border-desk-border pt-4">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-desk-secondary">75-day logbook matrix</span>
-                <span className="font-mono-num text-desk-mute">
-                  3–9 Dec exam break isolated
-                </span>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {analytics.daySummaries.slice(0, 5).map((d) => (
-                  <ProductiveDayCell
-                    key={d.dayNumber}
-                    dayNumber={d.dayNumber}
-                    date={d.date}
-                    completionPct={d.completionPct}
-                    isToday={
-                      d.dayNumber === analytics.currentDayNumber &&
-                      !analytics.isTodayExamBreak
-                    }
-                    href={`/today?day=${d.dayNumber}`}
-                    size="sm"
-                  />
-                ))}
-                <ProductiveDayCell
-                  dayNumber={null}
-                  date="2026-12-03 to 2026-12-09"
-                  completionPct={0}
-                  isExamBreak
-                  size="sm"
-                  title="3–9 Dec 2026: College examination break — no study activities"
-                />
-                {analytics.daySummaries.slice(5).map((d) => (
-                  <ProductiveDayCell
-                    key={d.dayNumber}
-                    dayNumber={d.dayNumber}
-                    date={d.date}
-                    completionPct={d.completionPct}
-                    isToday={
-                      d.dayNumber === analytics.currentDayNumber &&
-                      !analytics.isTodayExamBreak
-                    }
-                    href={`/today?day=${d.dayNumber}`}
-                    size="sm"
-                  />
-                ))}
-              </div>
+            <div className="border-t border-desk-border pt-3 text-xs text-desk-secondary">
+              <span className="font-medium text-desk-ink">Next:</span> {currentDay?.title} (
+              {formatReadableDate(currentSummary?.date ?? analytics.logicalTodayIso, {
+                day: "numeric",
+                month: "short",
+              })}
+              )
             </div>
           </div>
         </section>
 
-        {/* Below Fold: Today's Agenda Summary + Ruled Workspace Index */}
-        <section className="grid gap-10 border-t border-desk-border pt-10 lg:grid-cols-[1fr_1.4fr]">
-          <div className="space-y-4">
-            <h2 className="text-lg font-medium text-desk-ink">
-              {analytics.isTodayExamBreak
-                ? "Examination break window"
-                : `Day ${analytics.currentDayNumber}: ${currentDay?.title ?? ""}`}
-            </h2>
-            {analytics.isTodayExamBreak ? (
-              <p className="text-sm leading-relaxed text-desk-secondary">
-                No Java + DSA or Sharpener targets are scheduled from 3 to 9 December 2026. Productive Day 6 resumes on 10 December 2026.
-              </p>
-            ) : (
-              <div className="space-y-4">
-                <p className="text-sm text-desk-secondary">
-                  Today allocates {(analytics.studyTime.todayPlannedDsaMinutes / 60).toFixed(1)}h for Java + DSA ({currentSummary?.completedTasks ?? 0}/{currentSummary?.totalTasks ?? 0} tasks done) and {(analytics.studyTime.todayPlannedSharpenerMinutes / 60).toFixed(1)}h for Sharpener Data Science.
-                </p>
-                {currentDay?.workloadNote && (
-                  <p className="border-l-2 border-desk-amber pl-3 text-xs leading-relaxed text-desk-secondary">
-                    {currentDay.workloadNote}
-                  </p>
-                )}
-                <Link
-                  href="/today"
-                  className="inline-flex items-center gap-1.5 text-sm font-medium text-desk-amber hover:underline"
-                >
-                  <span>Open Day {analytics.currentDayNumber} checklist</span>
-                  <ArrowRight className="h-4 w-4" strokeWidth={1.5} />
-                </Link>
-              </div>
-            )}
+        {/* Compact 75-day Matrix Preview */}
+        <section className="glass-panel p-5 sm:p-6 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-desk-ink">Consistency</h2>
+            <Link href="/roadmap" className="font-mono-num text-xs text-desk-secondary hover:text-desk-amber">
+              Roadmap &rarr;
+            </Link>
           </div>
+          <div className="flex flex-wrap gap-1.5">
+            {analytics.daySummaries.slice(0, 5).map((d) => (
+              <ProductiveDayCell
+                key={d.dayNumber}
+                dayNumber={d.dayNumber}
+                date={d.date}
+                completionPct={d.completionPct}
+                isMissed={d.isMissed}
+                isToday={d.dayNumber === analytics.currentDayNumber && !analytics.isTodayExamBreak}
+                href={`/today?day=${d.dayNumber}`}
+                size="sm"
+              />
+            ))}
+            <ProductiveDayCell
+              dayNumber={null}
+              date="2026-12-03..09"
+              completionPct={0}
+              isExamBreak
+              size="sm"
+            />
+            {analytics.daySummaries.slice(5).map((d) => (
+              <ProductiveDayCell
+                key={d.dayNumber}
+                dayNumber={d.dayNumber}
+                date={d.date}
+                completionPct={d.completionPct}
+                isMissed={d.isMissed}
+                isToday={d.dayNumber === analytics.currentDayNumber && !analytics.isTodayExamBreak}
+                href={`/today?day=${d.dayNumber}`}
+                size="sm"
+              />
+            ))}
+          </div>
+        </section>
 
-          <div className="divide-y divide-desk-border border-y border-desk-border">
-            {workspaces.map((ws) => {
-              const Icon = ws.icon;
+        {/* Workspaces Grid */}
+        <section className="space-y-3">
+          <h2 className="text-sm font-semibold text-desk-ink">Sections</h2>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {workspaces.map((w) => {
+              const Icon = w.icon;
               return (
                 <Link
-                  key={ws.href}
-                  href={ws.href}
-                  className="btn-press group flex items-center justify-between gap-4 py-3.5 hover:bg-desk-surface/60 sm:px-3"
+                  key={w.href}
+                  href={w.href}
+                  className="glass-card btn-press flex items-start justify-between gap-3 p-5 hover:border-desk-amber/50"
                 >
-                  <div className="flex min-w-0 items-start gap-3">
-                    <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center">
-                      <Icon
-                        className="h-4 w-4 text-desk-mute group-hover:text-desk-amber"
-                        strokeWidth={1.5}
-                      />
+                  <div className="flex items-start gap-3">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-desk-border bg-desk-elevated text-desk-amber">
+                      <Icon className="h-4 w-4" strokeWidth={1.5} />
                     </span>
-                    <div className="min-w-0">
-                      <div className="text-sm font-medium text-desk-ink group-hover:text-desk-amber">
-                        {ws.title}
-                      </div>
-                      <div className="text-xs text-desk-secondary">
-                        {ws.detail}
-                      </div>
+                    <div>
+                      <div className="text-sm font-semibold text-desk-ink">{w.title}</div>
+                      <div className="mt-0.5 text-xs text-desk-secondary">{w.detail}</div>
                     </div>
                   </div>
-                  <span className="shrink-0 font-mono-num text-xs text-desk-mute">
-                    {ws.meta}
-                  </span>
+                  <span className="shrink-0 font-mono-num text-xs text-desk-mute">{w.meta}</span>
                 </Link>
               );
             })}
           </div>
         </section>
       </main>
-
-      <footer className="border-t border-desk-border py-6">
-        <div className="mx-auto flex max-w-[1320px] flex-wrap items-center justify-between gap-2 px-4 text-xs text-desk-mute sm:px-8">
-          <span>Subha&apos;s Study Hub · 28 Nov 2026 – 17 Feb 2027</span>
-          <span>
-            Redesigned with unslop by{" "}
-            <a
-              href="https://x.com/heydamir"
-              target="_blank"
-              rel="noreferrer"
-              className="hover:text-desk-secondary"
-            >
-              @heydamir
-            </a>{" "}
-            (CC BY 4.0)
-          </span>
-        </div>
-      </footer>
     </div>
   );
 }

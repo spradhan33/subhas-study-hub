@@ -36,6 +36,7 @@ export const ProblemAttemptSchema = z.object({
   timeSpentMinutes: z.number().int().min(0).max(600),
   notes: z.string().max(4000),
   isRevisionAttempt: z.boolean().optional(),
+  taskSyncOrigin: z.boolean().optional(),
 });
 
 export const RevisionResultSchema = z.enum([
@@ -197,6 +198,46 @@ export const UserSettingsSchema = z.object({
   }),
 });
 
+export const MissedDayCategorySchema = z.enum([
+  "college_exam",
+  "health_personal",
+  "college_assignment",
+  "unexpected_work",
+  "other",
+]);
+
+export const MissedDayRecordSchema = z.object({
+  id: z.string().min(1),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  dayNumber: z.number().int().min(1).max(75).nullable(),
+  category: MissedDayCategorySchema,
+  reason: z.string().min(1).max(500),
+  affectedTaskIds: z.array(z.string()),
+  shiftedDaysCount: z.number().int().min(0).max(365),
+  createdAt: z.string().min(1),
+});
+
+export const ScheduleAdjustmentSnapshotSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1).max(200),
+  reason: z.string().max(500),
+  missedDates: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)),
+  shiftedDaysCount: z.number().int().min(0).max(365),
+  previousDayDates: z.record(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)),
+  previousTaskAssignments: z.record(
+    z.object({
+      assignedDayNumber: z.number().int().min(1).max(75),
+      assignedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      rescheduleReason: z.string().nullable(),
+    })
+  ),
+  previousRevisionDueDates: z.record(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)),
+  previousMissedDayIds: z.array(z.string()),
+  previousEndDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  newEndDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  createdAt: z.string().min(1),
+});
+
 export const StudyHubStateSchema = z.object({
   version: z.number().int().min(1),
   ownerId: z.string().min(1),
@@ -209,6 +250,9 @@ export const StudyHubStateSchema = z.object({
   studySessions: z.array(StudySessionSchema),
   dailyNotes: z.record(DailyNoteSchema),
   calendarOverrides: z.array(CalendarOverrideSchema),
+  dayScheduleOverrides: z.record(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).optional(),
+  missedDays: z.array(MissedDayRecordSchema).optional(),
+  scheduleHistory: z.array(ScheduleAdjustmentSnapshotSchema).optional(),
 });
 
 export const LegacyNqt26Schema = z.object({

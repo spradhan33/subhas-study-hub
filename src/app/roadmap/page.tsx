@@ -2,9 +2,10 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { CalendarX2, ChevronDown, ChevronRight } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { ProductiveDayCell } from "@/components/ProductiveDayCell";
+import { ScheduleAssistantModal } from "@/components/ScheduleAssistantModal";
 import { useStudyHub } from "@/context/StudyHubContext";
 import { ARCHIVED_APTITUDE, ROADMAP_DATA } from "@/lib/roadmap";
 import { EXAM_BREAK_LABEL, formatReadableDate } from "@/lib/schedule";
@@ -12,19 +13,30 @@ import { EXAM_BREAK_LABEL, formatReadableDate } from "@/lib/schedule";
 export default function RoadmapPage() {
   const { analytics } = useStudyHub();
   const [showArchivedApt, setShowArchivedApt] = useState(false);
+  const [scheduleOpen, setScheduleOpen] = useState(false);
 
   return (
     <AppShell
-      title="75-day Java + DSA roadmap"
-      subtitle="Six learning phases · 28 Nov 2026 to 17 Feb 2027 · College exam break 3–9 Dec 2026"
+      title="Roadmap"
+      subtitle={`75 days · ${analytics.effectiveStartDate} to ${analytics.effectiveEndDate} · 3–9 Dec exam break`}
+      headerAction={
+        <button
+          type="button"
+          onClick={() => setScheduleOpen(true)}
+          className="btn-press inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-desk-border-strong bg-desk-elevated px-3 text-xs font-medium text-desk-ink hover:border-desk-amber"
+        >
+          <CalendarX2 className="h-3.5 w-3.5 text-desk-amber" strokeWidth={1.5} />
+          <span>Reschedule</span>
+        </button>
+      }
     >
-      <div className="space-y-8">
+      <div className="space-y-6">
         {analytics.phaseSummaries.map((phase) => {
           const daysInPhase = analytics.daySummaries.filter(
             (d) => d.phase === phase.phaseNumber
           );
           return (
-            <section key={phase.phaseNumber} className="logbook-panel p-5 sm:p-6 space-y-4">
+            <section key={phase.phaseNumber} className="glass-panel p-5 sm:p-6 space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-4 border-b border-desk-border pb-4">
                 <div className="min-w-0 space-y-1">
                   <div className="font-mono-num text-xs text-desk-amber">
@@ -67,6 +79,7 @@ export default function RoadmapPage() {
                             dayNumber={day.dayNumber}
                             date={day.date}
                             completionPct={day.completionPct}
+                            isMissed={day.isMissed}
                             isToday={isToday}
                             size="md"
                           />
@@ -135,19 +148,17 @@ export default function RoadmapPage() {
           );
         })}
 
-        {/* Archived Aptitude & Verbal Vault */}
-        <section className="logbook-card p-5">
+        {/* Archived Aptitude Vault */}
+        <section className="glass-card p-5">
           <button
             type="button"
             onClick={() => setShowArchivedApt((v) => !v)}
             className="flex w-full items-center justify-between gap-4 text-left"
           >
             <div>
-              <h2 className="text-sm font-medium text-desk-ink">
-                Archived aptitude, reasoning and verbal vault
-              </h2>
+              <h2 className="text-sm font-semibold text-desk-ink">Archive</h2>
               <p className="mt-0.5 text-xs text-desk-secondary">
-                {ROADMAP_DATA.meta.totalArchivedAptitudeTasks} items preserved separately from the active Java + DSA checklist
+                {ROADMAP_DATA.meta.totalArchivedAptitudeTasks} archived aptitude items
               </p>
             </div>
             {showArchivedApt ? (
@@ -162,7 +173,7 @@ export default function RoadmapPage() {
               {ARCHIVED_APTITUDE.map((entry) => (
                 <div key={entry.originalDayNumber} className="py-3">
                   <div className="font-mono-num font-medium text-desk-secondary">
-                    Original day {entry.originalDayNumber} · {entry.aptTopic || "Mock / Revision"}
+                    Day {entry.originalDayNumber} · {entry.aptTopic || "Mock"}
                   </div>
                   <ul className="mt-1 list-disc space-y-0.5 pl-4 text-desk-mute">
                     {entry.items.map((it, idx) => (
@@ -175,6 +186,11 @@ export default function RoadmapPage() {
           )}
         </section>
       </div>
+      <ScheduleAssistantModal
+        open={scheduleOpen}
+        initialMode="restart"
+        onClose={() => setScheduleOpen(false)}
+      />
     </AppShell>
   );
 }

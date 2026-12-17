@@ -138,6 +138,7 @@ export interface ProblemAttempt {
   timeSpentMinutes: number;
   notes: string;
   isRevisionAttempt?: boolean;
+  taskSyncOrigin?: boolean;
 }
 
 export type RevisionResult =
@@ -291,6 +292,46 @@ export interface UserSettings {
   revision: RevisionSettings;
 }
 
+export type MissedDayCategory =
+  | "college_exam"
+  | "health_personal"
+  | "college_assignment"
+  | "unexpected_work"
+  | "other";
+
+export interface MissedDayRecord {
+  id: string;
+  date: string; // YYYY-MM-DD
+  dayNumber: number | null;
+  category: MissedDayCategory;
+  reason: string;
+  affectedTaskIds: string[];
+  shiftedDaysCount: number;
+  createdAt: string;
+}
+
+export interface ScheduleAdjustmentSnapshot {
+  id: string;
+  label: string;
+  reason: string;
+  missedDates: string[];
+  shiftedDaysCount: number;
+  previousDayDates: Record<number, string>;
+  previousTaskAssignments: Record<
+    string,
+    {
+      assignedDayNumber: number;
+      assignedDate: string;
+      rescheduleReason: string | null;
+    }
+  >;
+  previousRevisionDueDates: Record<string, string>;
+  previousMissedDayIds: string[];
+  previousEndDate: string;
+  newEndDate: string;
+  createdAt: string;
+}
+
 export interface StudyHubState {
   version: number;
   ownerId: string;
@@ -303,4 +344,7 @@ export interface StudyHubState {
   studySessions: StudySessionRecord[];
   dailyNotes: Record<number, DailyNoteRecord>;
   calendarOverrides: CalendarOverride[];
+  dayScheduleOverrides?: Record<number, string>;
+  missedDays?: MissedDayRecord[];
+  scheduleHistory?: ScheduleAdjustmentSnapshot[];
 }

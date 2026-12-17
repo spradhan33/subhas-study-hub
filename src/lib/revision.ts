@@ -582,6 +582,9 @@ export function buildFullResetState(
     studySessions: [],
     dailyNotes: {},
     calendarOverrides: [],
+    dayScheduleOverrides: {},
+    missedDays: [],
+    scheduleHistory: [],
   };
 
   return {

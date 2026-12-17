@@ -2,8 +2,9 @@
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
-import { Plus, Trash2 } from "lucide-react";
+import { CalendarX2, Plus, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { ScheduleAssistantModal } from "@/components/ScheduleAssistantModal";
 import { useStudyHub } from "@/context/StudyHubContext";
 import { ALL_PROBLEMS } from "@/lib/roadmap";
 import {
@@ -13,12 +14,28 @@ import {
   isExamBreakDate,
 } from "@/lib/schedule";
 
-const MONTHS = [
-  { year: 2026, month: 10, label: "November 2026" },
-  { year: 2026, month: 11, label: "December 2026" },
-  { year: 2027, month: 0, label: "January 2027" },
-  { year: 2027, month: 1, label: "February 2027" },
-];
+function buildMonthsRange(startIso: string, endIso: string) {
+  const startY = Number(startIso.slice(0, 4));
+  const startM = Number(startIso.slice(5, 7)) - 1;
+  const endY = Number(endIso.slice(0, 4));
+  const endM = Number(endIso.slice(5, 7)) - 1;
+  const out: { year: number; month: number; label: string }[] = [];
+  let y = startY;
+  let m = startM;
+  const monthNames = [
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December",
+  ];
+  while (y < endY || (y === endY && m <= endM)) {
+    out.push({ year: y, month: m, label: `${monthNames[m]} ${y}` });
+    m++;
+    if (m > 11) {
+      m = 0;
+      y++;
+    }
+  }
+  return out;
+}
 
 function buildMonthGrid(year: number, month: number): (string | null)[] {
   const first = new Date(Date.UTC(year, month, 1));
@@ -40,6 +57,18 @@ export default function CalendarPage() {
   const [eventTrack, setEventTrack] = useState<"java_dsa" | "sharpener_ds" | "review" | "note">("review");
   const [eventMinutes, setEventMinutes] = useState(30);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [missedModalOpen, setMissedModalOpen] = useState(false);
+
+  const months = useMemo(
+    () => buildMonthsRange(analytics.effectiveStartDate, analytics.effectiveEndDate),
+    [analytics.effectiveStartDate, analytics.effectiveEndDate]
+  );
+
+  const missedByDate = useMemo(
+    () => new Map((state.missedDays ?? []).map((m) => [m.date, m])),
+    [state.missedDays]
+  );
+  const missedSet = useMemo(() => new Set(missedByDate.keys()), [missedByDate]);
 
   const daySummaryByDate = useMemo(
     () => new Map(analytics.daySummaries.map((d) => [d.date, d])),
@@ -80,15 +109,18 @@ export default function CalendarPage() {
   const selectedSharpener = getSharpenerPlannedForDate(
     selectedIso,
     state.settings.sharpenerSchedule,
-    selectedDaySummary?.totalTasks ?? 0
+    selectedDaySummary?.totalTasks ?? 0,
+    analytics.effectiveEndDate,
+    missedSet
   );
+  const selectedMissed = missedByDate.get(selectedIso);
   const selectedOverrides = state.calendarOverrides.filter((o) => o.date === selectedIso);
   const selectedRevs = revisionDueByDate.get(selectedIso) ?? [];
 
   function handleAddEvent(e: React.FormEvent) {
     e.preventDefault();
     if (selectedIsBreak) {
-      setErrorMsg("Cannot schedule events during 3–9 Dec 2026 examination break.");
+      setErrorMsg("Exam break: 3–9 Dec blocked.");
       return;
     }
     if (!eventTitle.trim()) return;
@@ -105,16 +137,26 @@ export default function CalendarPage() {
 
   return (
     <AppShell
-      title="Study calendar"
-      subtitle="Internal schedule across 28 Nov 2026 – 17 Feb 2027 · 3–9 Dec 2026 blocked for college exams"
+      title="Calendar"
+      subtitle={`${analytics.effectiveStartDate} to ${analytics.effectiveEndDate} · Exam break 3–9 Dec · ${state.missedDays?.length ?? 0} missed`}
+      headerAction={
+        <button
+          type="button"
+          onClick={() => setMissedModalOpen(true)}
+          className="btn-press inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-desk-border-strong bg-desk-elevated px-3 text-xs font-medium text-desk-ink hover:border-desk-amber"
+        >
+          <CalendarX2 className="h-3.5 w-3.5 text-desk-amber" strokeWidth={1.5} />
+          <span>Mark Missed</span>
+        </button>
+      }
     >
       <div className="grid gap-6 lg:grid-cols-[1.55fr_1fr]">
         <div className="min-w-0 space-y-6">
-          {MONTHS.map((m) => {
+          {months.map((m) => {
             const cells = buildMonthGrid(m.year, m.month);
             return (
-              <section key={m.label} className="logbook-card p-4 sm:p-5 space-y-3">
-                <h2 className="text-sm font-medium text-desk-ink">{m.label}</h2>
+              <section key={m.label} className="glass-panel p-4 sm:p-5 space-y-3">
+                <h2 className="text-sm font-semibold text-desk-ink">{m.label}</h2>
                 <div className="grid grid-cols-7 gap-1 text-center font-mono-num text-[11px] text-desk-mute">
                   {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((w) => (
                     <div key={w} className="py-1">
@@ -127,10 +169,13 @@ export default function CalendarPage() {
                     if (!iso) return <div key={idx} className="h-14" />;
                     const summary = daySummaryByDate.get(iso);
                     const isBreak = isExamBreakDate(iso);
+                    const isMissed = missedSet.has(iso);
                     const sharp = getSharpenerPlannedForDate(
                       iso,
                       state.settings.sharpenerSchedule,
-                      summary?.totalTasks ?? 0
+                      summary?.totalTasks ?? 0,
+                      analytics.effectiveEndDate,
+                      missedSet
                     );
                     const revCount = (revisionDueByDate.get(iso) ?? []).length;
                     const dateNum = Number(iso.slice(8, 10));
@@ -145,11 +190,13 @@ export default function CalendarPage() {
                         className={`btn-press relative flex min-h-[56px] flex-col justify-between overflow-hidden rounded-[8px] border p-1.5 text-left ${
                           isBreak
                             ? "border-desk-border-strong bg-exam-hatch"
-                            : isSelected
-                              ? "border-desk-amber bg-desk-amber-soft"
-                              : isToday
-                                ? "border-desk-ink bg-desk-elevated"
-                                : "border-desk-border bg-desk-bg hover:border-desk-border-strong"
+                            : isMissed
+                              ? "border-desk-danger/40 bg-desk-danger-soft"
+                              : isSelected
+                                ? "border-desk-amber bg-desk-amber-soft"
+                                : isToday
+                                  ? "border-desk-ink bg-desk-elevated"
+                                  : "border-desk-border bg-desk-elevated/45 hover:border-desk-border-strong"
                         }`}
                       >
                         <div className="flex w-full items-center justify-between">
@@ -164,6 +211,11 @@ export default function CalendarPage() {
                           {isBreak && (
                             <span className="font-mono-num text-[10px] text-desk-amber">
                               EX
+                            </span>
+                          )}
+                          {!isBreak && isMissed && (
+                            <span className="font-mono-num text-[10px] text-desk-danger">
+                              MS
                             </span>
                           )}
                         </div>
@@ -202,18 +254,36 @@ export default function CalendarPage() {
 
         {/* Selected Day Inspector */}
         <div className="min-w-0">
-          <section className="logbook-panel p-5 space-y-4 lg:sticky lg:top-20">
-            <div className="border-b border-desk-border pb-3">
-              <div className="font-mono-num text-xs text-desk-amber">{selectedIso}</div>
-              <h3 className="mt-1 text-base font-medium text-desk-ink">
-                {formatReadableDate(selectedIso, {
-                  weekday: "long",
-                  day: "numeric",
-                  month: "long",
-                  year: "numeric",
-                })}
-              </h3>
+          <section className="glass-panel p-5 space-y-4 lg:sticky lg:top-20">
+            <div className="flex items-start justify-between gap-2 border-b border-desk-border pb-3">
+              <div>
+                <div className="font-mono-num text-xs text-desk-amber">{selectedIso}</div>
+                <h3 className="mt-1 text-base font-semibold text-desk-ink">
+                  {formatReadableDate(selectedIso, {
+                    weekday: "long",
+                    day: "numeric",
+                    month: "long",
+                    year: "numeric",
+                  })}
+                </h3>
+              </div>
+              {!selectedIsBreak && (
+                <button
+                  type="button"
+                  onClick={() => setMissedModalOpen(true)}
+                  className="btn-press rounded-[8px] border border-desk-border bg-desk-elevated px-2.5 py-1 text-[11px] font-medium text-desk-ink hover:border-desk-amber"
+                >
+                  Mark missed
+                </button>
+              )}
             </div>
+
+            {selectedMissed && (
+              <div className="rounded-[10px] border border-desk-danger/35 bg-desk-danger-soft p-3 text-xs">
+                <div className="font-medium text-desk-danger">Missed day</div>
+                <div className="mt-0.5 text-desk-ink">{selectedMissed.reason}</div>
+              </div>
+            )}
 
             {selectedIsBreak ? (
               <div className="rounded-[8px] border border-desk-border-strong bg-exam-hatch p-4 text-xs">
@@ -359,6 +429,12 @@ export default function CalendarPage() {
           </section>
         </div>
       </div>
+      <ScheduleAssistantModal
+        open={missedModalOpen}
+        initialMode="missed"
+        defaultDate={selectedIso}
+        onClose={() => setMissedModalOpen(false)}
+      />
     </AppShell>
   );
 }

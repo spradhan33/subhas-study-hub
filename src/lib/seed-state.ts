@@ -77,7 +77,7 @@ export function createInitialStudyHubState(ownerId = "subha-owner"): StudyHubSta
     settings: {
       ownerName: "Subha",
       targetExam: "TCS NQT Prime + Placement Prep",
-      theme: "dark",
+      theme: "light",
       rolloverHour: 4,
       dailyDsaHoursTarget: 5,
       sharpenerWeeklyTargetHours: 7,
@@ -95,12 +95,16 @@ export function createInitialStudyHubState(ownerId = "subha-owner"): StudyHubSta
     studySessions: [],
     dailyNotes: {},
     calendarOverrides: [],
+    dayScheduleOverrides: {},
+    missedDays: [],
+    scheduleHistory: [],
   };
 }
 
 /**
  * Ensures any parsed snapshot (from legacy Supabase rows or older JSON backups)
- * carries normalized revision settings and revisionEvents without wiping explicit empty resets (`[]`).
+ * carries normalized revision settings, dynamic schedule maps, and revisionEvents
+ * without wiping explicit empty resets (`[]`).
  */
 export function normalizeStudyHubState(
   raw: Omit<StudyHubState, "revisionEvents"> & { revisionEvents?: RevisionEventRecord[] }
@@ -115,5 +119,8 @@ export function normalizeStudyHubState(
     revisionEvents: hasExplicitEvents
       ? (raw.revisionEvents as RevisionEventRecord[])
       : buildPreseededRevisionEvents(raw.updatedAt),
+    dayScheduleOverrides: raw.dayScheduleOverrides ?? {},
+    missedDays: Array.isArray(raw.missedDays) ? raw.missedDays : [],
+    scheduleHistory: Array.isArray(raw.scheduleHistory) ? raw.scheduleHistory : [],
   };
 }

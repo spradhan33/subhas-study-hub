@@ -89,9 +89,9 @@ export function StudyTimerWidget({
   }
 
   return (
-    <div className={`logbook-card ${compact ? "p-4" : "p-5"}`}>
+    <div className={`glass-panel ${compact ? "p-4" : "p-5"}`}>
       <div className="flex items-center justify-between border-b border-desk-border pb-3">
-        <h3 className="text-sm font-medium text-desk-ink">Study session timer</h3>
+        <h3 className="text-sm font-semibold text-desk-ink">Timer</h3>
         <span className="font-mono-num text-xs text-desk-mute">
           {timer.status === "running"
             ? "Active"
@@ -157,11 +157,10 @@ export function StudyTimerWidget({
                         setSelectedMode(preset.mode);
                         if (preset.mins > 0) setCustomMinutes(preset.mins);
                       }}
-                      className={`btn-press h-9 flex-1 rounded-[8px] border px-2 font-mono-num text-xs ${
-                        active
-                          ? "border-desk-amber bg-desk-amber-soft text-desk-amber"
-                          : "border-desk-border bg-desk-elevated text-desk-secondary hover:text-desk-ink"
-                      }`}
+                      className={`btn-press h-9 flex-1 rounded-[8px] border px-2 font-mono-num text-xs ${active
+                        ? "border-desk-amber bg-desk-amber-soft text-desk-amber"
+                        : "border-desk-border bg-desk-elevated text-desk-secondary hover:text-desk-ink"
+                        }`}
                     >
                       {preset.label}
                     </button>
