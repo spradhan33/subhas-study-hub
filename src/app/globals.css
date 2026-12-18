@@ -3,52 +3,62 @@
 @tailwind utilities;
 
 :root,
-:root[data-theme="dark"] {
-  --font-ibm-plex-sans: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
-  --font-ibm-plex-mono: "IBM Plex Mono", ui-monospace, monospace;
-  --sidebar: #0f0f10;
-  --bg: #141415;
-  --surface: #19191b;
-  --elevated: #232325;
-  --border: rgba(237, 237, 237, 0.08);
-  --border-strong: rgba(237, 237, 237, 0.16);
-  --ink: #ededed;
-  --secondary: #a5a5ab;
-  --mute: #8e8e95;
-  --amber: #e5a038;
-  --amber-soft: rgba(229, 160, 56, 0.12);
-  --emerald: #4cc38a;
-  --emerald-soft: rgba(76, 195, 138, 0.12);
-  --danger: #e5484d;
-  --danger-soft: rgba(229, 72, 77, 0.12);
-  --btn-primary: #ededed;
-  --btn-primary-ink: #141415;
-  --graph-line: rgba(237, 237, 237, 0.045);
-  color-scheme: dark;
-}
-
 :root[data-theme="light"] {
   --font-ibm-plex-sans: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
   --font-ibm-plex-mono: "IBM Plex Mono", ui-monospace, monospace;
-  --sidebar: #efe9df;
-  --bg: #f7f4ee;
-  --surface: #fdfbf7;
-  --elevated: #efe9df;
-  --border: rgba(31, 27, 22, 0.09);
-  --border-strong: rgba(31, 27, 22, 0.17);
-  --ink: #1f1b16;
-  --secondary: #564e44;
-  --mute: #6b6257;
-  --amber: #a66106;
-  --amber-soft: rgba(166, 97, 6, 0.11);
-  --emerald: #15803d;
-  --emerald-soft: rgba(21, 128, 61, 0.10);
-  --danger: #b91c1c;
-  --danger-soft: rgba(185, 28, 28, 0.10);
-  --btn-primary: #1f1b16;
-  --btn-primary-ink: #fdfbf7;
-  --graph-line: rgba(31, 27, 22, 0.055);
+  --sidebar: rgba(255, 255, 255, 0.72);
+  --bg: #f6f5f2;
+  --surface: rgba(255, 255, 255, 0.78);
+  --elevated: rgba(255, 255, 255, 0.92);
+  --border: rgba(20, 22, 26, 0.08);
+  --border-strong: rgba(20, 22, 26, 0.15);
+  --ink: #17181c;
+  --secondary: #545760;
+  --mute: #767a84;
+  --amber: #d95b38;
+  --amber-soft: rgba(217, 91, 56, 0.11);
+  --emerald: #0f8b6d;
+  --emerald-soft: rgba(15, 139, 109, 0.11);
+  --danger: #dc2626;
+  --danger-soft: rgba(220, 38, 38, 0.09);
+  --btn-primary: #df533f;
+  --btn-primary-ink: #ffffff;
+  --graph-line: rgba(20, 22, 26, 0.05);
+  --glass-highlight: rgba(255, 255, 255, 0.92);
+  --glass-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 10px 28px rgba(15, 23, 42, 0.045);
+  --ambient-bg:
+    radial-gradient(1100px 520px at 8% -4%, rgba(223, 83, 63, 0.06), transparent 62%),
+    radial-gradient(880px 500px at 95% 100%, rgba(15, 139, 109, 0.055), transparent 62%);
   color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --font-ibm-plex-sans: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+  --font-ibm-plex-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --sidebar: rgba(18, 19, 22, 0.80);
+  --bg: #111215;
+  --surface: rgba(26, 27, 32, 0.76);
+  --elevated: rgba(36, 38, 44, 0.88);
+  --border: rgba(244, 244, 248, 0.08);
+  --border-strong: rgba(244, 244, 248, 0.16);
+  --ink: #ededef;
+  --secondary: #a6a8b2;
+  --mute: #828590;
+  --amber: #e59a3e;
+  --amber-soft: rgba(229, 154, 62, 0.13);
+  --emerald: #34c78d;
+  --emerald-soft: rgba(52, 199, 141, 0.12);
+  --danger: #f15b5e;
+  --danger-soft: rgba(241, 91, 94, 0.12);
+  --btn-primary: #ededef;
+  --btn-primary-ink: #111215;
+  --graph-line: rgba(244, 244, 248, 0.045);
+  --glass-highlight: rgba(255, 255, 255, 0.06);
+  --glass-shadow: 0 2px 6px rgba(0, 0, 0, 0.28), 0 12px 30px rgba(0, 0, 0, 0.26);
+  --ambient-bg:
+    radial-gradient(1000px 520px at 8% -4%, rgba(229, 154, 62, 0.06), transparent 62%),
+    radial-gradient(840px 480px at 95% 100%, rgba(52, 199, 141, 0.05), transparent 62%);
+  color-scheme: dark;
 }
 
 * {
@@ -60,6 +70,8 @@ body {
   margin: 0;
   padding: 0;
   background-color: var(--bg);
+  background-image: var(--ambient-bg);
+  background-attachment: fixed;
   color: var(--ink);
   font-family: var(--font-ibm-plex-sans), system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -77,7 +89,7 @@ a[href] {
   cursor: pointer;
 }
 
-/* Signature graph-paper cell texture (used inside ProductiveDayCell & Logbook Matrix) */
+/* Signature graph-paper cell texture (used inside ProductiveDayCell & Matrix) */
 .bg-graph-cell {
   background-image:
     linear-gradient(to right, var(--graph-line) 1px, transparent 1px),
@@ -100,28 +112,41 @@ a[href] {
   font-variant-numeric: tabular-nums;
 }
 
-/* Unslop surface primitives: nested radii (panel 16px, card 12px, control 8px) + hairlines */
-.logbook-panel {
+/* Frosted glassmorphism surface primitives (16px panel, 12px card, hairline borders) */
+.logbook-panel,
+.glass-panel {
   background-color: var(--surface);
+  backdrop-filter: blur(18px) saturate(1.2);
+  -webkit-backdrop-filter: blur(18px) saturate(1.2);
   border: 1px solid var(--border);
   border-radius: 16px;
+  box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-highlight);
 }
 
-.logbook-card {
+.logbook-card,
+.glass-card {
   background-color: var(--surface);
+  backdrop-filter: blur(14px) saturate(1.15);
+  -webkit-backdrop-filter: blur(14px) saturate(1.15);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 14px;
+  box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-highlight);
 }
 
-.logbook-card-elevated {
+.logbook-card-elevated,
+.glass-pill {
   background-color: var(--elevated);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
   border: 1px solid var(--border);
   border-radius: 12px;
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
 }
 
-:root[data-theme="light"] .logbook-panel,
-:root[data-theme="light"] .logbook-card {
-  box-shadow: 0 1px 2px rgba(31, 27, 22, 0.04);
+.glass-sidebar {
+  background-color: var(--sidebar);
+  backdrop-filter: blur(20px) saturate(1.25);
+  -webkit-backdrop-filter: blur(20px) saturate(1.25);
 }
 
 /* Accessible focus rings */
@@ -134,12 +159,13 @@ textarea:focus-visible {
   outline-offset: 2px;
 }
 
-/* Subtle interactive motion */
+/* Purposeful subtle motion (150ms cubic-bezier) */
 .btn-press {
-  transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
-    color 150ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: background-color 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    color 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .btn-press:active:not(:disabled) {

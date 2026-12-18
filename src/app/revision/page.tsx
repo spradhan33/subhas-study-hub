@@ -242,15 +242,15 @@ export default function RevisionPage() {
 
   return (
     <AppShell
-      title="Revision center"
-      subtitle="Spaced repetition (1 · 3 · 7 · 14 · 30 productive days) with strict 2-solve, 3-day mastery enforcement"
+      title="Revision"
+      subtitle={`Intervals: ${revSettings.intervals.join("·")}d · Mastery requires 2 independent solves ≥ 3d apart`}
     >
       <div className="space-y-6">
         {/* KPI Strip */}
-        <section className="logbook-card grid grid-cols-2 gap-4 p-5 sm:grid-cols-4">
+        <section className="glass-card grid grid-cols-2 gap-4 p-5 sm:grid-cols-4">
           <div>
-            <div className="text-xs text-desk-secondary">Due today</div>
-            <div className="mt-1.5 font-mono-num text-2xl font-medium text-desk-amber">
+            <div className="text-xs text-desk-secondary">Due</div>
+            <div className="mt-1.5 font-mono-num text-2xl font-semibold text-desk-amber">
               {analytics.revision.dueTodayCount}
             </div>
             <div className="mt-0.5 font-mono-num text-[11px] text-desk-mute">
@@ -260,51 +260,51 @@ export default function RevisionPage() {
           <div>
             <div className="text-xs text-desk-secondary">Overdue</div>
             <div
-              className={`mt-1.5 font-mono-num text-2xl font-medium ${
+              className={`mt-1.5 font-mono-num text-2xl font-semibold ${
                 analytics.revision.overdueCount > 0 ? "text-desk-danger" : "text-desk-ink"
               }`}
             >
               {analytics.revision.overdueCount}
             </div>
             <div className="mt-0.5 font-mono-num text-[11px] text-desk-mute">
-              Prioritize first
+              Priority
             </div>
           </div>
           <div>
             <div className="text-xs text-desk-secondary">Upcoming</div>
-            <div className="mt-1.5 font-mono-num text-2xl font-medium text-desk-ink">
+            <div className="mt-1.5 font-mono-num text-2xl font-semibold text-desk-ink">
               {analytics.revision.upcomingCount}
             </div>
             <div className="mt-0.5 font-mono-num text-[11px] text-desk-mute">
               {revSettings.pauseGeneration || !revSettings.autoRevisionEnabled
-                ? "Auto-gen paused"
-                : `Intervals: ${revSettings.intervals.join("·")}d`}
+                ? "Paused"
+                : `${revSettings.intervals.join("·")}d`}
             </div>
           </div>
           <div>
-            <div className="text-xs text-desk-secondary">Completed reviews</div>
-            <div className="mt-1.5 font-mono-num text-2xl font-medium text-desk-emerald">
+            <div className="text-xs text-desk-secondary">Completed</div>
+            <div className="mt-1.5 font-mono-num text-2xl font-semibold text-desk-emerald">
               {analytics.revision.completedCount}
             </div>
             <div className="mt-0.5 font-mono-num text-[11px] text-desk-mute">
-              {masteredProblems.length} LC mastered
+              {masteredProblems.length} mastered
             </div>
           </div>
         </section>
 
         {/* Primary View Tabs & Review Date */}
-        <div className="logbook-card flex flex-col gap-3 p-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="glass-card flex flex-col gap-3 p-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Revision views">
             {(
               [
-                ["due_today", `Due today (${categorized.dueToday.length})`],
+                ["due_today", `Due (${categorized.dueToday.length})`],
                 ["overdue", `Overdue (${categorized.overdue.length})`],
                 ["upcoming", `Upcoming (${categorized.upcoming.length})`],
-                ["all_pending", `All pending (${categorized.allPending.length})`],
+                ["all_pending", `All (${categorized.allPending.length})`],
                 ["completed", `Completed (${categorized.completed.length})`],
-                ["calendar", "Revision calendar"],
+                ["calendar", "Calendar"],
                 ["mastered", `Mastered (${masteredProblems.length})`],
-                ["settings", "Revision settings"],
+                ["settings", "Settings"],
               ] as [RevisionTab, string][]
             ).map(([key, label]) => (
               <button
@@ -326,7 +326,7 @@ export default function RevisionPage() {
 
           <div className="flex flex-wrap items-center gap-2 text-xs shrink-0">
             <label htmlFor="rev-solve-date" className="text-desk-secondary">
-              Review date
+              Date
             </label>
             <input
               id="rev-solve-date"
@@ -339,12 +339,9 @@ export default function RevisionPage() {
         </div>
 
         {isExamBreakDate(reviewDate) && (
-          <div className="logbook-card border-desk-amber/40 bg-exam-hatch px-4 py-3 text-xs">
+          <div className="glass-card border-desk-amber/40 bg-exam-hatch px-4 py-3 text-xs">
             <span className="font-mono-num font-medium text-desk-amber">{EXAM_BREAK_LABEL}</span>
-            <span className="text-desk-secondary">
-              {" "}
-              · Logged reviews on 3–9 Dec 2026 automatically shift to 10 Dec 2026.
-            </span>
+            <span className="text-desk-secondary"> · Shifts to 10 Dec 2026</span>
           </div>
         )}
 
@@ -354,7 +351,7 @@ export default function RevisionPage() {
           tab === "upcoming" ||
           tab === "all_pending" ||
           tab === "completed") && (
-          <section className="logbook-card grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-5">
+          <section className="glass-card grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-5">
             <div className="relative lg:col-span-2">
               <Search
                 className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-desk-mute"
@@ -417,7 +414,7 @@ export default function RevisionPage() {
           tab === "upcoming" ||
           tab === "all_pending" ||
           tab === "completed") && (
-          <section className="logbook-panel divide-y divide-desk-border px-4 sm:px-6">
+          <section className="glass-panel divide-y divide-desk-border px-4 sm:px-6">
             {visibleEvents.map((ev) => {
               const prob = ev.leetcodeNumber ? PROBLEM_BY_NUMBER[ev.leetcodeNumber] : null;
               const probState = ev.leetcodeNumber
@@ -630,21 +627,22 @@ export default function RevisionPage() {
 
         {/* Revision Calendar Tab */}
         {tab === "calendar" && (
-          <section className="logbook-panel p-5 sm:p-6 space-y-4">
+          <section className="glass-panel p-5 sm:p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-desk-border pb-4">
               <div className="flex items-center gap-2">
                 <CalendarIcon className="h-4 w-4 text-desk-amber" strokeWidth={1.5} aria-hidden="true" />
-                <h2 className="text-sm font-medium text-desk-ink">
-                  Spaced-repetition calendar (3–9 Dec exam break blocked)
+                <h2 className="text-sm font-semibold text-desk-ink">
+                  Calendar
                 </h2>
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {[
-                  ["2026-11", "Nov 2026"],
-                  ["2026-12", "Dec 2026"],
-                  ["2027-01", "Jan 2027"],
-                  ["2027-02", "Feb 2027"],
-                  ["2027-03", "Mar 2027"],
+                  ["2026-11", "Nov 26"],
+                  ["2026-12", "Dec 26"],
+                  ["2027-01", "Jan 27"],
+                  ["2027-02", "Feb 27"],
+                  ["2027-03", "Mar 27"],
+                  ["2027-04", "Apr 27"],
                 ].map(([ym, lbl]) => (
                   <button
                     key={ym}
@@ -674,6 +672,7 @@ export default function RevisionPage() {
               {calendarCells.map((iso, idx) => {
                 if (!iso) return <div key={idx} className="h-14" />;
                 const isBreak = isExamBreakDate(iso);
+                const isMissed = (state.missedDays ?? []).some((m) => m.date === iso);
                 const bucket = eventsByDate.get(iso);
                 const pendCount = bucket?.pending.length ?? 0;
                 const doneCount = bucket?.completed.length ?? 0;
@@ -683,20 +682,25 @@ export default function RevisionPage() {
                     key={iso}
                     title={
                       isBreak
-                        ? `${iso}: Exam break — zero revisions allowed`
-                        : `${iso}: ${pendCount} pending, ${doneCount} completed`
+                        ? `${iso}: Exam break`
+                        : isMissed
+                          ? `${iso}: Missed day`
+                          : `${iso}: ${pendCount} pending, ${doneCount} completed`
                     }
                     className={`flex min-h-[58px] flex-col justify-between rounded-[8px] border p-1.5 font-mono-num text-[11px] ${
                       isBreak
                         ? "border-desk-border-strong bg-exam-hatch"
-                        : isTodayCell
-                          ? "border-desk-amber bg-desk-amber-soft"
-                          : "border-desk-border bg-desk-bg"
+                        : isMissed
+                          ? "border-desk-danger/35 bg-desk-danger-soft"
+                          : isTodayCell
+                            ? "border-desk-amber bg-desk-amber-soft"
+                            : "border-desk-border bg-desk-elevated/45"
                     }`}
                   >
                     <div className="flex items-center justify-between">
                       <span className="text-desk-ink">{Number(iso.slice(8, 10))}</span>
                       {isBreak && <span className="text-[10px] text-desk-amber">EX</span>}
+                      {!isBreak && isMissed && <span className="text-[10px] text-desk-danger">MS</span>}
                     </div>
                     <div className="flex items-center justify-between text-[10px]">
                       {pendCount > 0 ? (
@@ -715,7 +719,7 @@ export default function RevisionPage() {
 
         {/* Mastered Archive Tab */}
         {tab === "mastered" && (
-          <section className="logbook-panel divide-y divide-desk-border px-4 sm:px-6">
+          <section className="glass-panel divide-y divide-desk-border px-4 sm:px-6">
             {masteredProblems.map((prob) => {
               const pState = state.problemStates[prob.leetcodeNumber];
               const evalRes = evaluateProblemMastery(
@@ -755,11 +759,11 @@ export default function RevisionPage() {
         {/* Revision Settings Tab */}
         {tab === "settings" && (
           <section className="grid gap-6 lg:grid-cols-[1.3fr_1fr]">
-            <div className="logbook-panel p-5 sm:p-6 space-y-5 text-xs">
+            <div className="glass-panel p-5 sm:p-6 space-y-5 text-xs">
               <div className="flex items-center gap-2 border-b border-desk-border pb-3">
                 <SlidersHorizontal className="h-4 w-4 text-desk-amber" strokeWidth={1.5} aria-hidden="true" />
-                <h2 className="text-sm font-medium text-desk-ink">
-                  Spaced repetition engine settings
+                <h2 className="text-sm font-semibold text-desk-ink">
+                  Settings
                 </h2>
               </div>
 

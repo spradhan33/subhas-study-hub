@@ -58,11 +58,18 @@ export function getDayByDate(isoDate: string): ProductiveDaySeed | undefined {
  * - During 3–9 Dec exam break -> next upcoming productive day (Day 6, 2026-12-10)
  * - After Day 75 (2027-02-17) -> Day 75
  */
-export function resolveCurrentDayNumber(logicalIso: string): number {
-  const exact = ALL_DAYS.find((d) => d.date === logicalIso);
+export function resolveCurrentDayNumber(
+  logicalIso: string,
+  effectiveDayDates?: Record<number, string>
+): number {
+  const days = ALL_DAYS.map((d) => ({
+    dayNumber: d.dayNumber,
+    date: effectiveDayDates?.[d.dayNumber] ?? d.date,
+  }));
+  const exact = days.find((d) => d.date === logicalIso);
   if (exact) return exact.dayNumber;
-  if (logicalIso < ALL_DAYS[0].date) return 1;
-  if (logicalIso > ALL_DAYS[ALL_DAYS.length - 1].date) return ALL_DAYS.length;
-  const next = ALL_DAYS.find((d) => d.date > logicalIso);
+  if (logicalIso < days[0].date) return 1;
+  if (logicalIso > days[days.length - 1].date) return days.length;
+  const next = days.find((d) => d.date > logicalIso);
   return next ? next.dayNumber : 1;
 }

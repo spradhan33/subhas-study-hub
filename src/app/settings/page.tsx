@@ -3,14 +3,17 @@
 import React, { useMemo, useState } from "react";
 import {
   AlertTriangle,
+  CalendarX2,
   CheckCircle2,
   Database,
   Download,
   RotateCcw,
   ShieldAlert,
+  Undo2,
   Upload,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { ScheduleAssistantModal } from "@/components/ScheduleAssistantModal";
 import { useStudyHub } from "@/context/StudyHubContext";
 import { DEFAULT_REVISION_INTERVALS, DEFAULT_REVISION_SETTINGS } from "@/lib/revision";
 import { StudyHubStateSchema } from "@/lib/validation";
@@ -25,6 +28,7 @@ export default function SettingsPage() {
     isHydrated,
     updateSettings,
     updateRevisionSettings,
+    undoScheduleAdjustment,
     exportFullJson,
     importFullJson,
     importLegacyNqt26Json,
@@ -39,6 +43,7 @@ export default function SettingsPage() {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [intervalDraft, setIntervalDraft] = useState(revSettings.intervals.join(", "));
+  const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
 
   // Two-tier Reset controls state
   const [confirmRevReset, setConfirmRevReset] = useState(false);
@@ -176,60 +181,88 @@ export default function SettingsPage() {
 
   return (
     <AppShell
-      title="Settings and data management"
-      subtitle="Study preferences, spaced repetition rules, persistence mode, JSON backup, and two-tier reset controls"
+      title="Settings"
+      subtitle="Preferences, schedule, revisions, backup & reset"
     >
       <div className="max-w-4xl space-y-6">
         {statusMsg && (
-          <div className="logbook-card flex items-center gap-2 border-desk-emerald/40 bg-desk-emerald-soft px-4 py-3 text-xs text-desk-emerald">
+          <div className="glass-card flex items-center gap-2 border-desk-emerald/40 bg-desk-emerald-soft px-4 py-3 text-xs text-desk-emerald">
             <CheckCircle2 className="h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
             <span>{statusMsg}</span>
           </div>
         )}
         {errorMsg && (
-          <div className="logbook-card flex items-center gap-2 border-desk-danger/40 bg-desk-danger-soft px-4 py-3 text-xs text-desk-danger">
+          <div className="glass-card flex items-center gap-2 border-desk-danger/40 bg-desk-danger-soft px-4 py-3 text-xs text-desk-danger">
             <AlertTriangle className="h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
             <span>{errorMsg}</span>
           </div>
         )}
 
         {/* Persistence & Cloud Sync */}
-        <section className="logbook-card space-y-2 p-5 text-xs">
-          <div className="flex items-center gap-2 text-sm font-medium text-desk-ink">
+        <section className="glass-card space-y-2 p-5 text-xs">
+          <div className="flex items-center gap-2 text-sm font-semibold text-desk-ink">
             <Database className="h-4 w-4 text-desk-mute" strokeWidth={1.5} aria-hidden="true" />
-            <span>Persistence and cloud sync mode</span>
+            <span>Sync</span>
           </div>
           <p className="text-desk-secondary">
-            Active backend:{" "}
+            Backend:{" "}
             <span className="font-mono-num font-medium text-desk-ink">
               {storageMode === "supabase"
-                ? `Supabase PostgreSQL + Auth (${userEmail ?? "Owner"})`
-                : "Local persistent server file (.data/study-hub-db.json) + browser cache"}
+                ? `Supabase (${userEmail ?? "Owner"})`
+                : "Local file (.data/study-hub-db.json)"}
             </span>
           </p>
-          {storageMode === "local_file" && (
-            <p className="leading-relaxed text-desk-mute">
-              Supabase environment credentials are not active in this process, so progress persists locally on this machine rather than syncing across devices. Configure{" "}
-              <code className="rounded bg-desk-elevated px-1.5 py-0.5 font-mono-num text-desk-ink">
-                NEXT_PUBLIC_SUPABASE_URL
-              </code>
-              ,{" "}
-              <code className="rounded bg-desk-elevated px-1.5 py-0.5 font-mono-num text-desk-ink">
-                NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
-              </code>
-              , and{" "}
-              <code className="rounded bg-desk-elevated px-1.5 py-0.5 font-mono-num text-desk-ink">
-                OWNER_EMAIL
-              </code>{" "}
-              for cloud persistence.
-            </p>
+        </section>
+
+        {/* Schedule Adjustments & Missed Days */}
+        <section className="glass-panel space-y-4 p-5 sm:p-6 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-desk-border pb-3">
+            <div className="flex items-center gap-2 text-sm font-semibold text-desk-ink">
+              <CalendarX2 className="h-4 w-4 text-desk-amber" strokeWidth={1.5} aria-hidden="true" />
+              <span>Schedule</span>
+            </div>
+            <span className="font-mono-num text-desk-mute">
+              {analytics.effectiveStartDate} → {analytics.effectiveEndDate}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setScheduleModalOpen(true)}
+              className="btn-press inline-flex h-9 items-center gap-1.5 rounded-[8px] bg-desk-btn-primary px-4 font-medium text-desk-btn-primary-ink"
+            >
+              <CalendarX2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+              <span>Restart / Mark Missed</span>
+            </button>
+            {(state.scheduleHistory ?? []).length > 0 && (
+              <button
+                type="button"
+                onClick={undoScheduleAdjustment}
+                className="btn-press inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-desk-border bg-desk-elevated px-3.5 text-desk-ink hover:border-desk-amber"
+              >
+                <Undo2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+                <span>Undo latest shift</span>
+              </button>
+            )}
+          </div>
+
+          {(state.missedDays ?? []).length > 0 && (
+            <div className="divide-y divide-desk-border rounded-[10px] border border-desk-border bg-desk-elevated/45 px-3">
+              {(state.missedDays ?? []).map((m) => (
+                <div key={m.id} className="flex items-center justify-between gap-2 py-2">
+                  <span className="font-mono-num text-desk-danger">{m.date}</span>
+                  <span className="truncate text-desk-secondary">{m.reason}</span>
+                </div>
+              ))}
+            </div>
           )}
         </section>
 
         {/* Personal Study Preferences */}
-        <section className="logbook-panel space-y-5 p-5 sm:p-6 text-xs">
-          <h2 className="border-b border-desk-border pb-3 text-sm font-medium text-desk-ink">
-            Personal study preferences
+        <section className="glass-panel space-y-5 p-5 sm:p-6 text-xs">
+          <h2 className="border-b border-desk-border pb-3 text-sm font-semibold text-desk-ink">
+            Preferences
           </h2>
 
           <div className="grid gap-4 sm:grid-cols-2">
@@ -673,7 +706,7 @@ export default function SettingsPage() {
         </section>
 
         <footer className="pb-4 text-xs text-desk-mute">
-          Design intelligence via UI/UX Pro Max, Taste Skill (redesign-existing-projects), and{" "}
+          Designed with premium-web-design, UI/UX Pro Max, Taste Skill, and{" "}
           <a
             href="https://github.com/heydamir/unslop"
             target="_blank"
@@ -685,6 +718,11 @@ export default function SettingsPage() {
           (CC BY 4.0).
         </footer>
       </div>
+      <ScheduleAssistantModal
+        open={scheduleModalOpen}
+        initialMode="restart"
+        onClose={() => setScheduleModalOpen(false)}
+      />
     </AppShell>
   );
 }

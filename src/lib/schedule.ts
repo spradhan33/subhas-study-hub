@@ -67,9 +67,12 @@ export function addCalendarDaysIso(isoDate: string, days: number): string {
 /**
  * Normalizes any calendar date outside the 3-9 Dec 2026 college examination break.
  */
-export function nextValidProductiveDate(isoDate: string): string {
+export function nextValidProductiveDate(
+  isoDate: string,
+  blockedDates?: ReadonlySet<string>
+): string {
   let cursor = isoDate;
-  while (isExamBreakDate(cursor)) {
+  while (isExamBreakDate(cursor) || Boolean(blockedDates?.has(cursor))) {
     cursor = addCalendarDaysIso(cursor, 1);
   }
   return cursor;
@@ -77,19 +80,23 @@ export function nextValidProductiveDate(isoDate: string): string {
 
 /**
  * Advances `productiveOffset` productive study days after `baseIso`:
- * - Never lands inside the 3-9 Dec 2026 examination break.
+ * - Never lands inside the 3-9 Dec 2026 examination break or recorded missed dates.
  * - Counts valid calendar study dates both inside Days 1-75 and continuously beyond Day 75.
  */
-export function addProductiveDays(baseIso: string, productiveOffset: number): string {
+export function addProductiveDays(
+  baseIso: string,
+  productiveOffset: number,
+  blockedDates?: ReadonlySet<string>
+): string {
   const steps = Math.max(0, Math.round(productiveOffset));
   let cursor = baseIso;
   if (steps === 0) {
-    return nextValidProductiveDate(cursor);
+    return nextValidProductiveDate(cursor, blockedDates);
   }
   let remaining = steps;
   while (remaining > 0) {
     cursor = addCalendarDaysIso(cursor, 1);
-    if (!isExamBreakDate(cursor)) {
+    if (!isExamBreakDate(cursor) && !blockedDates?.has(cursor)) {
       remaining--;
     }
   }
@@ -140,12 +147,17 @@ export const DEFAULT_SHARPENER_SCHEDULE: UserSettings["sharpenerSchedule"] = {
 export function getSharpenerPlannedForDate(
   isoDate: string,
   schedule: UserSettings["sharpenerSchedule"],
-  dsaTaskCountForDate = 0
+  dsaTaskCountForDate = 0,
+  effectiveEndDate: string = ROADMAP_END_DATE,
+  missedDates?: ReadonlySet<string>
 ): { plannedMinutes: number; label: string; isAdjustedForDsa: boolean } {
   if (isExamBreakDate(isoDate)) {
     return { plannedMinutes: 0, label: EXAM_BREAK_LABEL, isAdjustedForDsa: false };
   }
-  if (isoDate < ROADMAP_START_DATE || isoDate > ROADMAP_END_DATE) {
+  if (missedDates?.has(isoDate)) {
+    return { plannedMinutes: 0, label: "Missed day — shifted", isAdjustedForDsa: false };
+  }
+  if (isoDate < ROADMAP_START_DATE || isoDate > effectiveEndDate) {
     return { plannedMinutes: 0, label: "Outside roadmap window", isAdjustedForDsa: false };
   }
   const key = getWeekdayKey(isoDate);
