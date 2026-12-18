@@ -222,12 +222,17 @@ export function previewRestartSchedule(
   for (const d of daySummaries) {
     if (d.isFullyCompleted) {
       completedDayOccupiedDates.add(d.currentDate);
-    } else if (
-      d.currentDate < restartDate &&
-      !isExamBreakDate(d.currentDate) &&
-      !existingMissedSet.has(d.currentDate)
-    ) {
-      missedDatesToRecordSet.add(d.currentDate);
+    } else {
+      if (d.hasAnyCompleted) {
+        // Keep partial study days marked as studied dates rather than recording them as missed
+        completedDayOccupiedDates.add(d.currentDate);
+      } else if (
+        d.currentDate < restartDate &&
+        !isExamBreakDate(d.currentDate) &&
+        !existingMissedSet.has(d.currentDate)
+      ) {
+        missedDatesToRecordSet.add(d.currentDate);
+      }
     }
   }
 
@@ -654,6 +659,19 @@ export function undoLatestScheduleAdjustment(state: StudyHubState): StudyHubStat
     return { ...ev, dueDate: oldDue, updatedAt: now };
   });
 
+  const nextProblemStates = { ...state.problemStates };
+  for (const ev of nextRevisionEvents) {
+    if (ev.leetcodeNumber !== null && nextProblemStates[ev.leetcodeNumber]) {
+      const pending = nextRevisionEvents
+        .filter((x) => x.leetcodeNumber === ev.leetcodeNumber && x.status === "pending")
+        .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+      nextProblemStates[ev.leetcodeNumber] = {
+        ...nextProblemStates[ev.leetcodeNumber],
+        scheduledRevisionDate: pending[0]?.dueDate ?? null,
+      };
+    }
+  }
+
   const nextDayScheduleOverrides: Record<number, string> = {};
   for (const d of ALL_DAYS) {
     const restored = latest.previousDayDates[d.dayNumber];
@@ -667,6 +685,7 @@ export function undoLatestScheduleAdjustment(state: StudyHubState): StudyHubStat
     updatedAt: now,
     dayScheduleOverrides: nextDayScheduleOverrides,
     taskStates: nextTaskStates,
+    problemStates: nextProblemStates,
     revisionEvents: nextRevisionEvents,
     missedDays: nextMissedDays,
     scheduleHistory: history.slice(0, -1),

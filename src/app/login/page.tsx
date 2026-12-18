@@ -34,10 +34,26 @@ function LoginFormContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const nextParam = searchParams.get("next");
-  const nextPath =
-    nextParam && nextParam.startsWith("/") && !nextParam.startsWith("//")
-      ? nextParam
-      : "/today";
+  const nextPath = (() => {
+    if (
+      !nextParam ||
+      !nextParam.startsWith("/") ||
+      nextParam.startsWith("//") ||
+      nextParam.includes("\\") ||
+      /[\u0000-\u001f\u007f]/.test(nextParam)
+    ) {
+      return "/today";
+    }
+    try {
+      const parsed = new URL(nextParam, "http://localhost");
+      if (parsed.origin !== "http://localhost" || parsed.pathname.startsWith("//")) {
+        return "/today";
+      }
+      return `${parsed.pathname}${parsed.search}`;
+    } catch {
+      return "/today";
+    }
+  })();
 
   const queryError = searchParams.get("error");
   const queryReason = searchParams.get("reason");

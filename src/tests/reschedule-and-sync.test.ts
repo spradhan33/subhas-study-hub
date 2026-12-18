@@ -15,9 +15,9 @@ describe("Roadmap Rescheduling & Reason-Based Missed-Day Shifting", () => {
   it("preserves completed Days 1–5 and restarts Day 6 on 2026-12-19 ending 2027-02-26", () => {
     const base = createInitialStudyHubState("test-owner");
 
-    // Mark all tasks in Days 1..5 completed (before 3-9 Dec exam break)
+    // Mark all tasks assigned to Days 1..5 completed (before 3-9 Dec exam break)
     for (const seed of ALL_TASKS) {
-      if (seed.originalDayNumber <= 5) {
+      if (seed.currentDayNumber <= 5) {
         base.taskStates[seed.id] = {
           ...base.taskStates[seed.id],
           status: "completed",
@@ -49,7 +49,7 @@ describe("Roadmap Rescheduling & Reason-Based Missed-Day Shifting", () => {
     });
 
     // Completed tasks on Day 1..5 remain completed and stay on original dates
-    const day5Seed = ALL_TASKS.find((t) => t.originalDayNumber === 5)!;
+    const day5Seed = ALL_TASKS.find((t) => t.currentDayNumber === 5)!;
     expect(restarted.taskStates[day5Seed.id].status).toBe("completed");
     expect(restarted.taskStates[day5Seed.id].assignedDate).toBe("2026-12-02");
 
@@ -81,6 +81,8 @@ describe("Roadmap Rescheduling & Reason-Based Missed-Day Shifting", () => {
     expect(preview.partialDaysCount).toBe(1);
     expect(preview.restartDayNumber).toBe(1);
     expect(preview.completedTasksPreservedCount).toBe(1);
+    // Partial study day with real completed task is preserved as studied, never marked missed
+    expect(preview.missedDatesToRecord.includes(ALL_DAYS[0].date)).toBe(false);
 
     const applied = applyRestartSchedule(base, {
       restartDate: "2026-12-19",
@@ -91,10 +93,12 @@ describe("Roadmap Rescheduling & Reason-Based Missed-Day Shifting", () => {
     expect(applied.taskStates[day1Tasks[0].id].status).toBe("completed");
     expect(applied.taskStates[day1Tasks[1].id].status).toBe("pending");
     expect(applied.taskStates[day1Tasks[1].id].assignedDate).toBe("2026-12-19");
+    expect(applied.revisionEvents.length).toBe(base.revisionEvents.length);
 
     const undone = undoLatestScheduleAdjustment(applied);
     expect(undone.taskStates[day1Tasks[1].id].assignedDate).toBe(ALL_DAYS[0].date);
     expect(undone.missedDays?.length ?? 0).toBe(0);
+    expect(undone.revisionEvents.length).toBe(base.revisionEvents.length);
   });
 
   it("cascades 1 missed day and 3 consecutive missed days accurately with Undo & Analytics consistency", () => {
@@ -133,8 +137,12 @@ describe("Roadmap Rescheduling & Reason-Based Missed-Day Shifting", () => {
     expect(snap.consistency.completedDays).toBe(5);
     expect(snap.effectiveEndDate).toBe("2027-02-20");
 
+    // Pre-seeded #7 R1 due on 2026-12-10 should shift to 2026-12-13 and revert cleanly on Undo
+    expect(m3.problemStates[7].scheduledRevisionDate).toBe("2026-12-13");
+
     const reverted = undoLatestScheduleAdjustment(m3);
     expect(reverted.missedDays?.length).toBe(0);
     expect(reverted.dayScheduleOverrides?.[75] ?? ALL_DAYS[74].date).toBe("2027-02-17");
+    expect(reverted.problemStates[7].scheduledRevisionDate).toBe("2026-12-10");
   });
 });

@@ -3,10 +3,25 @@ import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { getOwnerEmail } from "@/lib/supabase/config";
 
 function sanitizeNextPath(raw: string | null): string {
-  if (!raw || !raw.startsWith("/") || raw.startsWith("//")) {
+  if (!raw || !raw.startsWith("/") || raw.startsWith("//") || raw.includes("\\")) {
     return "/today";
   }
-  return raw;
+  if (/[\u0000-\u001f\u007f]/.test(raw)) {
+    return "/today";
+  }
+  try {
+    const parsed = new URL(raw, "http://localhost");
+    if (
+      parsed.origin !== "http://localhost" ||
+      !parsed.pathname.startsWith("/") ||
+      parsed.pathname.startsWith("//")
+    ) {
+      return "/today";
+    }
+    return `${parsed.pathname}${parsed.search}`;
+  } catch {
+    return "/today";
+  }
 }
 
 export async function GET(request: Request) {
@@ -27,7 +42,8 @@ export async function GET(request: Request) {
       const { data, error } = await supabase.auth.exchangeCodeForSession(code);
       if (!error && data.user) {
         const ownerEmail = getOwnerEmail();
-        if (ownerEmail && data.user.email?.toLowerCase() !== ownerEmail) {
+        const userEmail = data.user.email?.trim().toLowerCase() ?? "";
+        if (!userEmail || (ownerEmail && userEmail !== ownerEmail)) {
           await supabase.auth.signOut();
           return NextResponse.redirect(`${origin}/login?error=unauthorized_email`);
         }
