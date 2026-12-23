@@ -326,6 +326,8 @@ export interface ScheduleAdjustmentSnapshot {
     }
   >;
   previousRevisionDueDates: Record<string, string>;
+  previousRevisionNotes?: Record<string, string>;
+  createdRevisionIds?: string[];
   previousMissedDayIds: string[];
   previousEndDate: string;
   newEndDate: string;

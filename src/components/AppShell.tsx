@@ -87,10 +87,16 @@ export function AppShell({
               : "Loading";
 
   async function handleSignOut() {
+    try {
+      localStorage.removeItem("subha-study-hub-local-cache");
+    } catch {
+      // ignore storage errors
+    }
     const supabase = createBrowserSupabaseClient();
     if (supabase) {
       await supabase.auth.signOut();
-      router.push("/login");
+      router.replace("/login");
+      router.refresh();
     }
   }
 
@@ -267,19 +273,34 @@ export function AppShell({
                 );
               })}
             </nav>
-            <div className="flex items-center justify-between border-t border-desk-border p-4">
-              <span className="font-mono-num text-xs text-desk-mute">{syncLabel}</span>
-              <button
-                type="button"
-                onClick={() =>
-                  updateSettings({
-                    theme: state.settings.theme === "dark" ? "light" : "dark",
-                  })
-                }
-                className="h-9 rounded-[8px] border border-desk-border bg-desk-surface px-3 text-xs text-desk-ink"
-              >
-                {state.settings.theme === "dark" ? "Light" : "Dark"}
-              </button>
+            <div className="space-y-3 border-t border-desk-border p-4">
+              <div className="flex items-center justify-between">
+                <span className="font-mono-num text-xs text-desk-mute">{syncLabel}</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateSettings({
+                      theme: state.settings.theme === "dark" ? "light" : "dark",
+                    })
+                  }
+                  className="h-9 rounded-[8px] border border-desk-border bg-desk-surface px-3 text-xs text-desk-ink"
+                >
+                  {state.settings.theme === "dark" ? "Light" : "Dark"}
+                </button>
+              </div>
+              {storageMode === "supabase" && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileOpen(false);
+                    void handleSignOut();
+                  }}
+                  className="btn-press flex h-9 w-full items-center justify-center gap-1.5 rounded-[8px] border border-desk-border text-xs text-desk-secondary hover:border-desk-danger hover:text-desk-danger"
+                >
+                  <LogOut className="h-4 w-4" strokeWidth={1.5} />
+                  <span>Sign out</span>
+                </button>
+              )}
             </div>
           </aside>
         </div>
@@ -330,14 +351,24 @@ export function AppShell({
           {syncError && (
             <div className="glass-pill mb-5 flex flex-wrap items-center justify-between gap-2 border-desk-amber/40 bg-desk-amber-soft px-4 py-2.5 text-xs">
               <span className="text-desk-ink">{syncError}</span>
-              <button
-                type="button"
-                onClick={() => void retrySync()}
-                className="btn-press inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-desk-border bg-desk-elevated px-2.5 font-medium text-desk-ink"
-              >
-                <RefreshCw className="h-3 w-3" strokeWidth={1.5} />
-                <span>Retry</span>
-              </button>
+              <div className="flex items-center gap-2">
+                {syncError.toLowerCase().includes("session") && (
+                  <Link
+                    href={`/login?next=${encodeURIComponent(pathname || "/today")}&reason=session_expired`}
+                    className="btn-press inline-flex h-7 items-center rounded-[8px] bg-desk-btn-primary px-2.5 font-medium text-desk-btn-primary-ink"
+                  >
+                    Sign in
+                  </Link>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void retrySync()}
+                  className="btn-press inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-desk-border bg-desk-elevated px-2.5 font-medium text-desk-ink"
+                >
+                  <RefreshCw className="h-3 w-3" strokeWidth={1.5} />
+                  <span>Retry</span>
+                </button>
+              </div>
             </div>
           )}
 

@@ -193,6 +193,14 @@ export function getTasksForDay(state: StudyHubState, dayNumber: number): TaskWit
   );
 }
 
+export function computeDayCompletionPct(
+  completedScheduledTasks: number,
+  totalScheduledTasks: number
+): number {
+  if (totalScheduledTasks <= 0 || completedScheduledTasks <= 0) return 0;
+  return Math.min(100, Math.round((100 * completedScheduledTasks) / totalScheduledTasks));
+}
+
 export function computeAnalytics(state: StudyHubState, now = new Date()): AnalyticsSnapshot {
   const logicalTodayIso = getLogicalTodayIso(state.settings.rolloverHour, now);
   const scheduleMeta = getEffectiveScheduleMeta(state);
@@ -301,7 +309,7 @@ export function computeAnalytics(state: StudyHubState, now = new Date()): Analyt
       skippedTasks: skip,
       pendingTasks: pend,
       overdueTasks: overdue,
-      completionPct: items.length ? Math.round((100 * comp) / items.length) : 0,
+      completionPct: computeDayCompletionPct(comp, items.length),
       plannedMinutes,
       actualMinutes: Math.max(taskLoggedMins, sessionMins),
       isMissed: scheduleMeta.missedDateSet.has(effectiveDate),

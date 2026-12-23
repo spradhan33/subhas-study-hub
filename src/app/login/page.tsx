@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Lock } from "lucide-react";
@@ -64,7 +64,9 @@ function LoginFormContent() {
         ? "Google authentication callback could not be completed. Verify OAuth provider setup."
         : queryReason === "session_timeout"
           ? "Session verification timed out. Please sign in again."
-          : null;
+          : queryReason === "session_expired"
+            ? "Your session expired or was signed out. Please sign in again."
+            : null;
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -75,6 +77,23 @@ function LoginFormContent() {
   const [googleLoading, setGoogleLoading] = useState(false);
 
   const supabaseEnabled = isSupabaseConfigured();
+
+  // Reuse an active or silently refreshed persistent Supabase session automatically
+  useEffect(() => {
+    if (!supabaseEnabled || queryError || queryReason) return;
+    const supabase = createBrowserSupabaseClient();
+    if (!supabase) return;
+    let cancelled = false;
+    void supabase.auth.getUser().then(({ data }) => {
+      if (!cancelled && data.user?.email) {
+        router.replace(nextPath);
+        router.refresh();
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [supabaseEnabled, queryError, queryReason, nextPath, router]);
 
   async function handleGoogleLogin() {
     const supabase = createBrowserSupabaseClient();

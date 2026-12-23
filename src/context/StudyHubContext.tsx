@@ -24,11 +24,13 @@ import {
 } from "@/lib/revision";
 import { ALL_DAYS, ALL_TASKS, PROBLEM_BY_NUMBER, TASK_BY_ID } from "@/lib/roadmap";
 import {
+  applyDec24Continuation,
   applyMarkDaysAsMissed,
   applyRestartSchedule,
   getEffectiveDayDatesMap,
   undoLatestScheduleAdjustment,
 } from "@/lib/reschedule";
+import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { addProductiveDays, getLogicalTodayIso, isExamBreakDate } from "@/lib/schedule";
 import { createInitialStudyHubState, normalizeStudyHubState } from "@/lib/seed-state";
 import { StudyHubStateSchema } from "@/lib/validation";
@@ -83,6 +85,11 @@ interface StudyHubContextValue {
     restartDate: string;
     reason: string;
     category: MissedDayCategory;
+  }) => void;
+  applyDec24ContinuationPlan: (params?: {
+    reason?: string;
+    category?: MissedDayCategory;
+    includeWarmup?: boolean;
   }) => void;
   markDaysMissedAndShift: (params: {
     startDate: string;
@@ -195,17 +202,36 @@ export function StudyHubProvider({ children }: { children: React.ReactNode }) {
     const mySeq = ++flushSeqRef.current;
     const run = flushChainRef.current.then(async () => {
       try {
-        const res = await fetch("/api/state", {
+        let res = await fetch("/api/state", {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload),
         });
+        if (res.status === 401) {
+          const sb = createBrowserSupabaseClient();
+          if (sb) {
+            const { data } = await sb.auth.refreshSession();
+            if (data.session) {
+              res = await fetch("/api/state", {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload),
+              });
+            }
+          }
+        }
         if (res.ok) {
           const json = await res.json();
           if (mySeq === flushSeqRef.current) {
             setStorageMode(json.mode ?? "local_file");
+            setSyncError(null);
             setSyncStatus(json.mode === "supabase" ? "synced_cloud" : "synced_local");
             pendingPayloadRef.current = null;
+          }
+        } else if (res.status === 401 || res.status === 403) {
+          if (mySeq === flushSeqRef.current) {
+            setSyncStatus("error");
+            setSyncError("Session expired. Sign in again.");
           }
         } else if (mySeq === flushSeqRef.current) {
           setSyncStatus("error");
@@ -246,10 +272,22 @@ export function StudyHubProvider({ children }: { children: React.ReactNode }) {
 
     try {
       setSyncStatus("loading");
-      const res = await fetch("/api/state", {
+      let res = await fetch("/api/state", {
         cache: "no-store",
         signal: controller.signal,
       });
+      if (res.status === 401) {
+        const sb = createBrowserSupabaseClient();
+        if (sb && !signal?.aborted) {
+          const { data } = await sb.auth.refreshSession();
+          if (data.session && !signal?.aborted) {
+            res = await fetch("/api/state", {
+              cache: "no-store",
+              signal: controller.signal,
+            });
+          }
+        }
+      }
       if (res.status === 401 || res.status === 403) {
         if (signal?.aborted) return;
         setStorageMode("supabase");
@@ -338,6 +376,31 @@ export function StudyHubProvider({ children }: { children: React.ReactNode }) {
       mountController.abort();
     };
   }, [hydrateFromServer]);
+
+  // Listen to Supabase session lifecycle changes cleanly across tabs & silent token refreshes
+  useEffect(() => {
+    const sb = createBrowserSupabaseClient();
+    if (!sb) return;
+    const {
+      data: { subscription },
+    } = sb.auth.onAuthStateChange((event) => {
+      if (event === "SIGNED_OUT") {
+        try {
+          localStorage.removeItem(LOCAL_CACHE_KEY);
+        } catch {
+          // ignore
+        }
+        setUserEmail(null);
+      } else if (event === "TOKEN_REFRESHED" || event === "SIGNED_IN") {
+        setSyncError((prev) =>
+          prev && prev.toLowerCase().includes("session") ? null : prev
+        );
+      }
+    });
+    return () => {
+      subscription.unsubscribe();
+    };
+  }, []);
 
   const retrySync = useCallback(async () => {
     await hydrateFromServer();
@@ -623,6 +686,13 @@ export function StudyHubProvider({ children }: { children: React.ReactNode }) {
   const restartRoadmapSchedule = useCallback(
     (params: { restartDate: string; reason: string; category: MissedDayCategory }) => {
       persistState((prev) => applyRestartSchedule(prev, params));
+    },
+    [persistState]
+  );
+
+  const applyDec24ContinuationPlan = useCallback(
+    (params?: { reason?: string; category?: MissedDayCategory; includeWarmup?: boolean }) => {
+      persistState((prev) => applyDec24Continuation(prev, params));
     },
     [persistState]
   );
@@ -1601,6 +1671,7 @@ export function StudyHubProvider({ children }: { children: React.ReactNode }) {
         updateTaskStatus,
         rescheduleTask,
         restartRoadmapSchedule,
+        applyDec24ContinuationPlan,
         markDaysMissedAndShift,
         undoScheduleAdjustment,
         toggleLeetCodeCompletion,

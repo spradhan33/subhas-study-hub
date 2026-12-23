@@ -22,8 +22,16 @@ import { StudyTimerWidget } from "@/components/StudyTimerWidget";
 import { useStudyHub } from "@/context/StudyHubContext";
 import { getTasksForDay } from "@/lib/analytics";
 import { getShortStatusLabel } from "@/lib/mastery";
-import { getEffectiveDayDatesMap, previewRestartSchedule } from "@/lib/reschedule";
-import { DEFAULT_REVISION_SETTINGS } from "@/lib/revision";
+import {
+  getEffectiveDayDatesMap,
+  previewDec24Continuation,
+  previewRestartSchedule,
+} from "@/lib/reschedule";
+import {
+  DEC24_WARMUP_DATE,
+  DEC24_WARMUP_NOTE_TAG,
+  DEFAULT_REVISION_SETTINGS,
+} from "@/lib/revision";
 import { ALL_DAYS, ALL_PHASES, getDayByNumber, PROBLEM_BY_NUMBER } from "@/lib/roadmap";
 import {
   EXAM_BREAK_LABEL,
@@ -43,6 +51,7 @@ function TodayWorkspaceContent() {
     rescheduleTask,
     toggleProblemStar,
     toggleLeetCodeCompletion,
+    submitRevisionReview,
     undoScheduleAdjustment,
     saveDailyNote,
   } = useStudyHub();
@@ -63,7 +72,7 @@ function TodayWorkspaceContent() {
   const [copiedReport, setCopiedReport] = useState(false);
 
   const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
-  const [scheduleModalMode, setScheduleModalMode] = useState<"missed" | "restart">("missed");
+  const [scheduleModalMode, setScheduleModalMode] = useState<"dec24" | "missed" | "restart">("missed");
 
   useEffect(() => {
     if (Number.isFinite(paramDay) && paramDay >= 1 && paramDay <= 75) {
@@ -120,6 +129,27 @@ function TodayWorkspaceContent() {
     () => previewRestartSchedule(state, "2026-12-19"),
     [state]
   );
+
+  const dec24Preview = useMemo(
+    () => previewDec24Continuation(state),
+    [state]
+  );
+
+  const showDec24Banner =
+    !dec24Preview.isAlreadyApplied && analytics.logicalTodayIso >= "2026-12-19";
+
+  const dec24WarmupEvents = useMemo(() => {
+    if (effectiveDayDate !== DEC24_WARMUP_DATE) return [];
+    return (state.revisionEvents ?? [])
+      .filter(
+        (e) =>
+          (e.dueDate === DEC24_WARMUP_DATE ||
+            (e.notes.includes(DEC24_WARMUP_NOTE_TAG) &&
+              (e.status === "pending" || e.completedDate === DEC24_WARMUP_DATE))) &&
+          e.status !== "cancelled"
+      )
+      .sort((a, b) => (a.leetcodeNumber ?? 99999) - (b.leetcodeNumber ?? 99999));
+  }, [effectiveDayDate, state.revisionEvents]);
 
   const isDayMissed = (state.missedDays ?? []).some((m) => m.date === effectiveDayDate);
   const missedRecord = (state.missedDays ?? []).find((m) => m.date === effectiveDayDate);
@@ -345,8 +375,31 @@ function TodayWorkspaceContent() {
       }
     >
       <div className="space-y-5">
-        {/* Restart Banner when behind schedule (19 Dec recovery preview) */}
-        {restartPreview.hasUnfinishedBehindSchedule && (
+        {/* 24 Dec (+14d) Continuation & Days 1-5 Warmup Banner */}
+        {showDec24Banner ? (
+          <div className="glass-card border-sky-500/40 bg-sky-500/10 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-0.5 text-xs">
+                <div className="font-semibold text-desk-ink">
+                  Continue 24 Dec (+14d) · Days 1–5 LeetCode Warmup
+                </div>
+                <div className="font-mono-num text-desk-secondary">
+                  9–23 Dec missed · Day 6 moves 10 Dec &rarr; 24 Dec · Preserves {dec24Preview.completedTasksPreservedCount} done tasks · New Day 75: {dec24Preview.newEndDate}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setScheduleModalMode("dec24");
+                  setScheduleModalOpen(true);
+                }}
+                className="btn-press h-8 rounded-[8px] bg-desk-btn-primary px-3.5 text-xs font-medium text-desk-btn-primary-ink"
+              >
+                Preview 24 Dec plan
+              </button>
+            </div>
+          </div>
+        ) : !dec24Preview.isAlreadyApplied && restartPreview.hasUnfinishedBehindSchedule ? (
           <div className="glass-card border-desk-amber/40 bg-desk-amber-soft p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="space-y-0.5 text-xs">
@@ -369,7 +422,7 @@ function TodayWorkspaceContent() {
               </button>
             </div>
           </div>
-        )}
+        ) : null}
 
         {/* Overview Switcher Strip */}
         <section className="glass-card p-4">
@@ -430,8 +483,133 @@ function TodayWorkspaceContent() {
         )}
 
         <div className="grid gap-6 lg:grid-cols-[1.55fr_1fr]">
-          {/* Left Workspace: Java, DSA, LeetCode, Sharpener (strictly separated) */}
+          {/* Left Workspace: 24 Dec Warmup (before normal tasks), Java, DSA, LeetCode, Sharpener */}
           <div className="min-w-0 space-y-5">
+            {/* 0. LEETCODE DAYS 1-5 WARMUP SESSION (24 Dec 2026 BEFORE normal Day 6 tasks) */}
+            {dec24WarmupEvents.length > 0 && (
+              <section
+                id="dec24-warmup-session"
+                className="glass-panel border-sky-500/35 p-5 space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-desk-border pb-3">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h2 className="text-sm font-semibold text-desk-ink">
+                        Warmup · Days 1–5 LeetCode
+                      </h2>
+                      <span className="rounded-[6px] bg-sky-500/15 px-2 py-0.5 font-mono-num text-[11px] font-medium text-sky-700 dark:text-sky-300">
+                        Before Day {day.dayNumber}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-xs text-desk-secondary">
+                      Solve independently first · R1–R5 spaced repetition continues automatically
+                    </p>
+                  </div>
+                  <div className="font-mono-num text-xs text-desk-amber">
+                    {dec24WarmupEvents.filter((e) => e.status === "completed").length}/
+                    {dec24WarmupEvents.length} done
+                  </div>
+                </div>
+
+                <div className="divide-y divide-desk-border">
+                  {dec24WarmupEvents.map((ev) => {
+                    const prob = ev.leetcodeNumber ? PROBLEM_BY_NUMBER[ev.leetcodeNumber] : null;
+                    const pState = ev.leetcodeNumber
+                      ? state.problemStates[ev.leetcodeNumber]
+                      : undefined;
+                    const pStatus = pState?.status ?? "ai_assisted";
+                    const isDone = ev.status === "completed";
+
+                    return (
+                      <div
+                        key={ev.id}
+                        className="flex flex-col gap-2.5 py-3 sm:flex-row sm:items-center sm:justify-between"
+                      >
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex items-center gap-2">
+                            {ev.leetcodeNumber && (
+                              <span className="font-mono-num text-xs font-medium text-desk-mute">
+                                #{ev.leetcodeNumber}
+                              </span>
+                            )}
+                            {prob?.url ? (
+                              <a
+                                href={prob.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className={`inline-flex items-center gap-1 truncate text-sm font-medium hover:text-desk-amber ${
+                                  isDone ? "text-desk-mute line-through" : "text-desk-ink"
+                                }`}
+                              >
+                                <span className="truncate">{ev.title}</span>
+                                <ExternalLink className="h-3 w-3 shrink-0 text-desk-mute" strokeWidth={1.5} />
+                              </a>
+                            ) : (
+                              <span className="truncate text-sm font-medium text-desk-ink">
+                                {ev.title}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono-num text-[11px] text-desk-secondary">
+                            {ev.difficulty && <span>{ev.difficulty}</span>}
+                            <span>·</span>
+                            <span>{ev.topic}</span>
+                            <span>·</span>
+                            <span className={pStatus === "ai_assisted" ? "text-desk-amber" : "text-desk-emerald"}>
+                              {getShortStatusLabel(pStatus)}
+                            </span>
+                            <span>· R{ev.revisionNumber}</span>
+                          </div>
+                        </div>
+
+                        {isDone ? (
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded-[8px] bg-desk-emerald-soft px-2.5 py-1 font-mono-num text-[11px] font-medium text-desk-emerald">
+                            <Check className="h-3 w-3" strokeWidth={1.75} />
+                            <span>
+                              {ev.outcome === "solved_independently"
+                                ? "Solved independently"
+                                : ev.outcome === "needed_hint"
+                                  ? "Needed hint"
+                                  : ev.outcome === "needed_ai"
+                                    ? "Needed AI"
+                                    : "Reviewed"}
+                            </span>
+                          </span>
+                        ) : (
+                          <div className="flex flex-wrap shrink-0 gap-1">
+                            {(
+                              [
+                                ["solved_independently", "Independent", "border-desk-emerald/45 text-desk-emerald hover:bg-desk-emerald-soft"],
+                                ["needed_hint", "Hint", "border-desk-amber/45 text-desk-amber hover:bg-desk-amber-soft"],
+                                ["needed_ai", "AI", "border-desk-border text-desk-secondary hover:border-desk-amber"],
+                                ["could_not_solve", "Retry", "border-desk-danger/45 text-desk-danger hover:bg-desk-danger-soft"],
+                              ] as const
+                            ).map(([outcome, lbl, cls]) => (
+                              <button
+                                key={outcome}
+                                type="button"
+                                onClick={() =>
+                                  submitRevisionReview({
+                                    eventId: ev.id,
+                                    outcome,
+                                    reviewDate: DEC24_WARMUP_DATE,
+                                    notes: "Days 1–5 24 Dec pre-study warmup",
+                                  })
+                                }
+                                className={`btn-press h-7 rounded-[7px] border bg-desk-elevated px-2 font-mono-num text-[11px] font-medium ${cls}`}
+                              >
+                                {lbl}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
             {/* 1. JAVA (Video & Language Lessons) */}
             {javaTasks.length > 0 && (
               <section className="glass-panel p-5">

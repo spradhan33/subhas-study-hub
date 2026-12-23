@@ -14,14 +14,14 @@ import {
 import { StudyTimerWidget } from "@/components/StudyTimerWidget";
 import { useStudyHub } from "@/context/StudyHubContext";
 import { getTasksForDay } from "@/lib/analytics";
-import { previewRestartSchedule } from "@/lib/reschedule";
+import { previewDec24Continuation, previewRestartSchedule } from "@/lib/reschedule";
 import { getDayByNumber } from "@/lib/roadmap";
 import { EXAM_BREAK_LABEL, formatReadableDate, getSharpenerPlannedForDate } from "@/lib/schedule";
 
 export default function DashboardPage() {
   const { state, analytics, updateTaskStatus } = useStudyHub();
   const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
-  const [scheduleModalMode, setScheduleModalMode] = useState<"missed" | "restart">("missed");
+  const [scheduleModalMode, setScheduleModalMode] = useState<"dec24" | "missed" | "restart">("missed");
 
   const currentDay = getDayByNumber(analytics.currentDayNumber);
   const todayTasks = useMemo(
@@ -46,6 +46,12 @@ export default function DashboardPage() {
     () => previewRestartSchedule(state, "2026-12-19"),
     [state]
   );
+  const dec24Preview = useMemo(
+    () => previewDec24Continuation(state),
+    [state]
+  );
+  const useDec24Action =
+    !dec24Preview.isAlreadyApplied && analytics.logicalTodayIso >= "2026-12-19";
 
   const upcomingDays = useMemo(() => {
     const startIdx = Math.max(0, analytics.currentDayNumber - 1);
@@ -103,14 +109,24 @@ export default function DashboardPage() {
           type="button"
           onClick={() => {
             setScheduleModalMode(
-              restartPreview.hasUnfinishedBehindSchedule ? "restart" : "missed"
+              useDec24Action
+                ? "dec24"
+                : restartPreview.hasUnfinishedBehindSchedule
+                  ? "restart"
+                  : "missed"
             );
             setScheduleModalOpen(true);
           }}
           className="btn-press inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-desk-border-strong bg-desk-elevated px-3 text-xs font-medium text-desk-ink hover:border-desk-amber"
         >
           <CalendarX2 className="h-3.5 w-3.5 text-desk-amber" strokeWidth={1.5} />
-          <span>{restartPreview.hasUnfinishedBehindSchedule ? "Reschedule" : "Mark Missed"}</span>
+          <span>
+            {useDec24Action
+              ? "24 Dec (+14d)"
+              : restartPreview.hasUnfinishedBehindSchedule
+                ? "Reschedule"
+                : "Mark Missed"}
+          </span>
         </button>
       }
     >

@@ -36,6 +36,11 @@ export async function createServerSupabaseClient() {
   const cookieStore = await cookies();
   return createServerClient(getSupabaseUrl(), getSupabasePublicKey(), {
     global: { fetch: timedServerFetch },
+    cookieOptions: {
+      path: "/",
+      sameSite: "lax",
+      maxAge: 60 * 60 * 24 * 400,
+    },
     cookies: {
       getAll() {
         return cookieStore.getAll();

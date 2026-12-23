@@ -232,6 +232,8 @@ export const ScheduleAdjustmentSnapshotSchema = z.object({
     })
   ),
   previousRevisionDueDates: z.record(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)),
+  previousRevisionNotes: z.record(z.string()).optional(),
+  createdRevisionIds: z.array(z.string()).optional(),
   previousMissedDayIds: z.array(z.string()),
   previousEndDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   newEndDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),

@@ -6,6 +6,7 @@ import { CalendarX2, Plus, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { ScheduleAssistantModal } from "@/components/ScheduleAssistantModal";
 import { useStudyHub } from "@/context/StudyHubContext";
+import { getTasksForDay } from "@/lib/analytics";
 import { ALL_PROBLEMS } from "@/lib/roadmap";
 import {
   EXAM_BREAK_LABEL,
@@ -51,13 +52,15 @@ function buildMonthGrid(year: number, month: number): (string | null)[] {
 }
 
 export default function CalendarPage() {
-  const { state, analytics, addCalendarOverride, deleteCalendarOverride } = useStudyHub();
+  const { state, analytics, updateTaskStatus, addCalendarOverride, deleteCalendarOverride } =
+    useStudyHub();
   const [selectedIso, setSelectedIso] = useState<string>(analytics.logicalTodayIso);
   const [eventTitle, setEventTitle] = useState("");
   const [eventTrack, setEventTrack] = useState<"java_dsa" | "sharpener_ds" | "review" | "note">("review");
   const [eventMinutes, setEventMinutes] = useState(30);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [missedModalOpen, setMissedModalOpen] = useState(false);
+  const [scheduleMode, setScheduleMode] = useState<"dec24" | "missed">("missed");
 
   const months = useMemo(
     () => buildMonthsRange(analytics.effectiveStartDate, analytics.effectiveEndDate),
@@ -105,6 +108,10 @@ export default function CalendarPage() {
   }, [state.problemStates, state.revisionEvents]);
 
   const selectedDaySummary = daySummaryByDate.get(selectedIso);
+  const selectedDayTasks = useMemo(
+    () => (selectedDaySummary ? getTasksForDay(state, selectedDaySummary.dayNumber) : []),
+    [state, selectedDaySummary]
+  );
   const selectedIsBreak = isExamBreakDate(selectedIso);
   const selectedSharpener = getSharpenerPlannedForDate(
     selectedIso,
@@ -140,16 +147,61 @@ export default function CalendarPage() {
       title="Calendar"
       subtitle={`${analytics.effectiveStartDate} to ${analytics.effectiveEndDate} · Exam break 3–9 Dec · ${state.missedDays?.length ?? 0} missed`}
       headerAction={
-        <button
-          type="button"
-          onClick={() => setMissedModalOpen(true)}
-          className="btn-press inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-desk-border-strong bg-desk-elevated px-3 text-xs font-medium text-desk-ink hover:border-desk-amber"
-        >
-          <CalendarX2 className="h-3.5 w-3.5 text-desk-amber" strokeWidth={1.5} />
-          <span>Mark Missed</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setScheduleMode("dec24");
+              setMissedModalOpen(true);
+            }}
+            className="btn-press inline-flex h-9 items-center gap-1.5 rounded-[10px] bg-desk-btn-primary px-3 text-xs font-medium text-desk-btn-primary-ink"
+          >
+            <span>24 Dec (+14d)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setScheduleMode("missed");
+              setMissedModalOpen(true);
+            }}
+            className="btn-press inline-flex h-9 items-center gap-1.5 rounded-[10px] border border-desk-border-strong bg-desk-elevated px-3 text-xs font-medium text-desk-ink hover:border-desk-amber"
+          >
+            <CalendarX2 className="h-3.5 w-3.5 text-desk-amber" strokeWidth={1.5} />
+            <span>Mark Missed</span>
+          </button>
+        </div>
       }
     >
+      <div className="mb-5 glass-card flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-xs">
+        <span className="font-medium text-desk-ink">Legend</span>
+        <span className="inline-flex items-center gap-1.5 text-desk-secondary">
+          <span className="h-3 w-3 rounded-[4px] border border-sky-500/50 water-fill-complete" />
+          <span>100% Done</span>
+        </span>
+        <span className="inline-flex items-center gap-1.5 text-desk-secondary">
+          <span className="relative h-3 w-3 overflow-hidden rounded-[4px] border border-sky-500/40 bg-desk-elevated">
+            <span className="water-fill water-surface absolute inset-x-0 bottom-0 h-1/2" />
+          </span>
+          <span>Partial fill (%)</span>
+        </span>
+        <span className="inline-flex items-center gap-1.5 text-desk-secondary">
+          <span className="h-3 w-3 rounded-[4px] border border-desk-border bg-desk-elevated/60" />
+          <span>0% Scheduled / Future</span>
+        </span>
+        <span className="inline-flex items-center gap-1.5 text-desk-secondary">
+          <span className="h-3 w-3 rounded-[4px] border border-desk-danger/45 bg-desk-danger-soft" />
+          <span>Missed (MS)</span>
+        </span>
+        <span className="inline-flex items-center gap-1.5 text-desk-secondary">
+          <span className="h-3 w-3 rounded-[4px] border border-desk-border-strong bg-exam-hatch" />
+          <span>Exam Break (EX)</span>
+        </span>
+        <span className="inline-flex items-center gap-1.5 text-desk-secondary">
+          <span className="h-3 w-3 rounded-[4px] border border-dashed border-desk-border bg-transparent" />
+          <span>No scheduled tasks</span>
+        </span>
+      </div>
+
       <div className="grid gap-6 lg:grid-cols-[1.55fr_1fr]">
         <div className="min-w-0 space-y-6">
           {months.map((m) => {
@@ -166,7 +218,7 @@ export default function CalendarPage() {
                 </div>
                 <div className="grid grid-cols-7 gap-1.5">
                   {cells.map((iso, idx) => {
-                    if (!iso) return <div key={idx} className="h-14" />;
+                    if (!iso) return <div key={idx} className="min-h-[76px] sm:min-h-[88px]" />;
                     const summary = daySummaryByDate.get(iso);
                     const isBreak = isExamBreakDate(iso);
                     const isMissed = missedSet.has(iso);
@@ -181,68 +233,107 @@ export default function CalendarPage() {
                     const dateNum = Number(iso.slice(8, 10));
                     const isSelected = iso === selectedIso;
                     const isToday = iso === analytics.logicalTodayIso;
+                    const isFuture = iso > analytics.logicalTodayIso;
+                    const hasScheduled = Boolean(summary && summary.totalTasks > 0);
+                    const pct = summary?.completionPct ?? 0;
 
                     return (
                       <button
                         key={iso}
                         type="button"
                         onClick={() => setSelectedIso(iso)}
-                        className={`btn-press relative flex min-h-[56px] flex-col justify-between overflow-hidden rounded-[8px] border p-1.5 text-left ${
+                        aria-label={`${iso}${summary ? ` Day ${summary.dayNumber} ${pct}% (${summary.completedTasks}/${summary.totalTasks})` : ""}`}
+                        className={`btn-press relative flex min-h-[76px] sm:min-h-[88px] flex-col justify-between overflow-hidden rounded-[10px] border p-1.5 sm:p-2 text-left ${
                           isBreak
                             ? "border-desk-border-strong bg-exam-hatch"
                             : isMissed
-                              ? "border-desk-danger/40 bg-desk-danger-soft"
-                              : isSelected
-                                ? "border-desk-amber bg-desk-amber-soft"
-                                : isToday
-                                  ? "border-desk-ink bg-desk-elevated"
-                                  : "border-desk-border bg-desk-elevated/45 hover:border-desk-border-strong"
+                              ? "border-desk-danger/45 bg-desk-danger-soft"
+                              : !hasScheduled
+                                ? isSelected
+                                  ? "border-desk-amber border-dashed bg-desk-elevated/40"
+                                  : "border-dashed border-desk-border bg-transparent hover:border-desk-border-strong"
+                                : isSelected
+                                  ? "border-sky-600 ring-1 ring-sky-500/40 bg-desk-elevated/70"
+                                  : isToday
+                                    ? "border-desk-amber bg-desk-elevated/75"
+                                    : isFuture
+                                      ? "border-desk-border bg-desk-elevated/35 hover:border-sky-500/40"
+                                      : "border-desk-border bg-desk-elevated/60 hover:border-sky-500/40"
                         }`}
                       >
-                        <div className="flex w-full items-center justify-between">
-                          <span className="font-mono-num text-xs font-medium text-desk-ink">
+                        {/* Blue water-level fill layer driven strictly by scheduled task completionPct */}
+                        {hasScheduled && !isBreak && !isMissed && pct > 0 && (
+                          <div
+                            aria-hidden="true"
+                            className={`pointer-events-none absolute inset-x-0 bottom-0 ${
+                              pct === 100
+                                ? "water-fill-complete"
+                                : "water-fill water-surface"
+                            }`}
+                            style={{ height: `${pct}%` }}
+                          />
+                        )}
+
+                        <div className="relative z-10 flex w-full items-center justify-between gap-1">
+                          <span className="font-mono-num text-xs font-semibold text-desk-ink">
                             {dateNum}
                           </span>
                           {summary && (
-                            <span className="font-mono-num text-[10px] text-desk-mute">
+                            <span className="font-mono-num text-[10px] font-medium text-desk-secondary">
                               D{summary.dayNumber}
                             </span>
                           )}
                           {isBreak && (
-                            <span className="font-mono-num text-[10px] text-desk-amber">
+                            <span className="font-mono-num text-[10px] font-medium text-desk-amber">
                               EX
                             </span>
                           )}
                           {!isBreak && isMissed && (
-                            <span className="font-mono-num text-[10px] text-desk-danger">
+                            <span className="font-mono-num text-[10px] font-medium text-desk-danger">
                               MS
                             </span>
                           )}
                         </div>
 
-                        <div className="flex items-center justify-between font-mono-num text-[10px] text-desk-mute">
-                          {sharp.plannedMinutes > 0 ? (
-                            <span className="hidden sm:inline">
-                              DS {(sharp.plannedMinutes / 60).toFixed(1)}h
-                            </span>
-                          ) : (
-                            <span />
-                          )}
-                          {revCount > 0 && (
-                            <span className="text-desk-amber">R{revCount}</span>
+                        <div className="relative z-10 space-y-0.5 font-mono-num">
+                          {hasScheduled && !isBreak ? (
+                            <>
+                              <div
+                                className={`text-[11px] font-semibold leading-tight ${
+                                  pct === 100
+                                    ? "text-sky-800 dark:text-sky-200"
+                                    : pct > 0
+                                      ? "text-sky-700 dark:text-sky-300"
+                                      : isMissed
+                                        ? "text-desk-danger"
+                                        : "text-desk-secondary"
+                                }`}
+                              >
+                                {pct}%
+                              </div>
+                              <div className="text-[10px] leading-tight text-desk-ink/80">
+                                {summary!.completedTasks}/{summary!.totalTasks}
+                              </div>
+                            </>
+                          ) : !isBreak && !isMissed ? (
+                            <div className="text-[10px] text-desk-mute">—</div>
+                          ) : null}
+
+                          {(sharp.plannedMinutes > 0 || revCount > 0) && !isBreak && (
+                            <div className="flex items-center justify-between text-[9px] text-desk-mute">
+                              {sharp.plannedMinutes > 0 ? (
+                                <span className="hidden sm:inline">
+                                  DS {(sharp.plannedMinutes / 60).toFixed(1)}h
+                                </span>
+                              ) : (
+                                <span />
+                              )}
+                              {revCount > 0 && (
+                                <span className="font-medium text-desk-amber">R{revCount}</span>
+                              )}
+                            </div>
                           )}
                         </div>
-
-                        {summary && summary.completionPct > 0 && (
-                          <div
-                            className={`absolute inset-x-0 bottom-0 h-[2px] ${
-                              summary.completionPct === 100
-                                ? "bg-desk-emerald"
-                                : "bg-desk-amber"
-                            }`}
-                            style={{ width: `${summary.completionPct}%` }}
-                          />
-                        )}
                       </button>
                     );
                   })}
@@ -297,21 +388,59 @@ export default function CalendarPage() {
             ) : (
               <div className="space-y-4 text-xs">
                 {selectedDaySummary ? (
-                  <div className="space-y-1.5 border-b border-desk-border pb-3">
+                  <div className="space-y-3 border-b border-desk-border pb-3">
                     <div className="flex items-center justify-between">
-                      <span className="font-mono-num font-medium text-desk-amber">
-                        Productive day {selectedDaySummary.dayNumber}
+                      <span className="font-mono-num font-medium text-sky-700 dark:text-sky-300">
+                        Day {selectedDaySummary.dayNumber} · {selectedDaySummary.completionPct}%
                       </span>
-                      <span className="font-mono-num text-desk-mute">
+                      <span className="font-mono-num text-desk-ink">
                         {selectedDaySummary.completedTasks}/{selectedDaySummary.totalTasks} tasks
                       </span>
+                    </div>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-desk-border">
+                      <div
+                        className="h-full bg-sky-500 transition-all duration-300"
+                        style={{ width: `${selectedDaySummary.completionPct}%` }}
+                      />
                     </div>
                     <div className="text-sm font-medium text-desk-ink">
                       {selectedDaySummary.title}
                     </div>
+                    {selectedDayTasks.length > 0 && (
+                      <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
+                        {selectedDayTasks.map(({ seed, state: tState }) => (
+                          <label
+                            key={seed.id}
+                            className="flex cursor-pointer items-start gap-2 rounded-[8px] border border-desk-border bg-desk-elevated/55 px-2.5 py-2 hover:border-sky-500/40"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={tState.status === "completed"}
+                              onChange={(e) =>
+                                updateTaskStatus(
+                                  seed.id,
+                                  e.target.checked ? "completed" : "pending",
+                                  selectedIso
+                                )
+                              }
+                              className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-sky-600"
+                            />
+                            <span
+                              className={`flex-1 leading-snug ${
+                                tState.status === "completed"
+                                  ? "text-desk-mute line-through"
+                                  : "text-desk-ink"
+                              }`}
+                            >
+                              {seed.title}
+                            </span>
+                          </label>
+                        ))}
+                      </div>
+                    )}
                     <Link
                       href={`/today?day=${selectedDaySummary.dayNumber}`}
-                      className="inline-block text-desk-secondary hover:text-desk-amber"
+                      className="inline-block font-medium text-sky-700 hover:underline dark:text-sky-300"
                     >
                       Open Day {selectedDaySummary.dayNumber} workspace &rarr;
                     </Link>
@@ -431,7 +560,7 @@ export default function CalendarPage() {
       </div>
       <ScheduleAssistantModal
         open={missedModalOpen}
-        initialMode="missed"
+        initialMode={scheduleMode}
         defaultDate={selectedIso}
         onClose={() => setMissedModalOpen(false)}
       />

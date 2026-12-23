@@ -1,4 +1,10 @@
-import { ALL_DAYS, ALL_TASKS, TASK_BY_ID } from "@/lib/roadmap";
+import { ALL_DAYS, ALL_TASKS, PROBLEM_BY_NUMBER, TASK_BY_ID } from "@/lib/roadmap";
+import {
+  buildDec24WarmupPlan,
+  DEC24_WARMUP_DATE,
+  DEC24_WARMUP_NOTE_TAG,
+  type Dec24WarmupItem,
+} from "@/lib/revision";
 import {
   addCalendarDaysIso,
   isExamBreakDate,
@@ -162,8 +168,10 @@ function captureScheduleSnapshot(
     }
   }
   const previousRevisionDueDates: Record<string, string> = {};
+  const previousRevisionNotes: Record<string, string> = {};
   for (const ev of state.revisionEvents ?? []) {
     previousRevisionDueDates[ev.id] = ev.dueDate;
+    previousRevisionNotes[ev.id] = ev.notes;
   }
 
   return {
@@ -175,6 +183,7 @@ function captureScheduleSnapshot(
     previousDayDates,
     previousTaskAssignments,
     previousRevisionDueDates,
+    previousRevisionNotes,
     previousMissedDayIds: (state.missedDays ?? []).map((m) => m.id),
     previousEndDate: previousDayDates[ALL_DAYS.length] ?? ROADMAP_END_DATE,
     newEndDate: params.newEndDate,
@@ -653,20 +662,39 @@ export function undoLatestScheduleAdjustment(state: StudyHubState): StudyHubStat
     };
   }
 
-  const nextRevisionEvents = (state.revisionEvents ?? []).map((ev) => {
-    const oldDue = latest.previousRevisionDueDates[ev.id];
-    if (!oldDue || ev.status !== "pending") return ev;
-    return { ...ev, dueDate: oldDue, updatedAt: now };
-  });
+  const createdIdSet = new Set(latest.createdRevisionIds ?? []);
+  const touchedLcNumbers = new Set<number>();
+  for (const ev of state.revisionEvents ?? []) {
+    if (
+      ev.leetcodeNumber !== null &&
+      (createdIdSet.has(ev.id) || ev.id in latest.previousRevisionDueDates)
+    ) {
+      touchedLcNumbers.add(ev.leetcodeNumber);
+    }
+  }
+
+  const nextRevisionEvents = (state.revisionEvents ?? [])
+    .filter((ev) => !(createdIdSet.has(ev.id) && ev.status === "pending"))
+    .map((ev) => {
+      const oldDue = latest.previousRevisionDueDates[ev.id];
+      const oldNotes = latest.previousRevisionNotes?.[ev.id];
+      if (!oldDue || ev.status !== "pending") return ev;
+      return {
+        ...ev,
+        dueDate: oldDue,
+        notes: typeof oldNotes === "string" ? oldNotes : ev.notes,
+        updatedAt: now,
+      };
+    });
 
   const nextProblemStates = { ...state.problemStates };
-  for (const ev of nextRevisionEvents) {
-    if (ev.leetcodeNumber !== null && nextProblemStates[ev.leetcodeNumber]) {
+  for (const lcNum of touchedLcNumbers) {
+    if (nextProblemStates[lcNum]) {
       const pending = nextRevisionEvents
-        .filter((x) => x.leetcodeNumber === ev.leetcodeNumber && x.status === "pending")
+        .filter((x) => x.leetcodeNumber === lcNum && x.status === "pending")
         .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
-      nextProblemStates[ev.leetcodeNumber] = {
-        ...nextProblemStates[ev.leetcodeNumber],
+      nextProblemStates[lcNum] = {
+        ...nextProblemStates[lcNum],
         scheduledRevisionDate: pending[0]?.dueDate ?? null,
       };
     }
@@ -689,5 +717,353 @@ export function undoLatestScheduleAdjustment(state: StudyHubState): StudyHubStat
     revisionEvents: nextRevisionEvents,
     missedDays: nextMissedDays,
     scheduleHistory: history.slice(0, -1),
+  };
+}
+
+export const DEC24_CONTINUATION_SHIFT_DAYS = 14;
+export const DEC24_MISSED_WINDOW_START = "2026-12-09";
+export const DEC24_MISSED_WINDOW_END = "2026-12-23";
+
+export interface Dec24ContinuationPreview {
+  isAlreadyApplied: boolean;
+  restartDate: string;
+  shiftCalendarDays: number;
+  missedWindowLabel: string;
+  missedDatesToRecord: string[];
+  completedDaysPreservedCount: number;
+  completedTasksPreservedCount: number;
+  shiftedDaysCount: number;
+  shiftedTasksCount: number;
+  shiftedRevisionCount: number;
+  previousEndDate: string;
+  newEndDate: string;
+  dayMappings: {
+    dayNumber: number;
+    title: string;
+    originalDate: string;
+    currentDate: string;
+    newDate: string;
+    unfinishedCount: number;
+    completedCount: number;
+    isFullyCompleted: boolean;
+  }[];
+  warmupItems: Dec24WarmupItem[];
+}
+
+/**
+ * Computes the explicit +14 calendar-day roadmap continuation starting 24 Dec 2026:
+ * - Treats 9–23 Dec 2026 as missed (2026-12-09 stays Exam Break; 10–23 Dec recorded missed)
+ * - Keeps Days 1–5 (28 Nov – 2 Dec) anchored on original dates without resetting progress
+ * - Shifts unfinished Days 6–75 (original 10 Dec -> 24 Dec, ..., 17 Feb -> 3 Mar) forward by +14 calendar days
+ * - Preserves all completed tasks, task IDs, revision history, and mastery records
+ * - Builds the pre-task 24 Dec Days 1–5 LeetCode revision warmup session from real history
+ */
+export function previewDec24Continuation(
+  state: StudyHubState
+): Dec24ContinuationPreview {
+  const daySummaries = analyzeDayCompletions(state);
+  const currentMap = getEffectiveDayDatesMap(state);
+  const previousEndDate = currentMap[ALL_DAYS.length] ?? ROADMAP_END_DATE;
+  const existingMissedSet = new Set((state.missedDays ?? []).map((m) => m.date));
+
+  const missedDatesToRecord: string[] = [];
+  let cursorMissed = DEC24_MISSED_WINDOW_START;
+  while (cursorMissed <= DEC24_MISSED_WINDOW_END) {
+    if (!isExamBreakDate(cursorMissed) && !existingMissedSet.has(cursorMissed)) {
+      missedDatesToRecord.push(cursorMissed);
+    }
+    cursorMissed = addCalendarDaysIso(cursorMissed, 1);
+  }
+
+  let completedDaysPreservedCount = 0;
+  let completedTasksPreservedCount = 0;
+  let shiftedTasksCount = 0;
+  const dayMappings: Dec24ContinuationPreview["dayMappings"] = [];
+
+  for (const d of daySummaries) {
+    completedTasksPreservedCount += d.completedTasks;
+    if (d.isFullyCompleted) {
+      completedDaysPreservedCount++;
+    }
+    const seedDay = ALL_DAYS[d.dayNumber - 1];
+    if (seedDay.date < "2026-12-10") continue;
+
+    const targetDate = addCalendarDaysIso(seedDay.date, DEC24_CONTINUATION_SHIFT_DAYS);
+    const willShiftDay = !d.isFullyCompleted && d.currentDate !== targetDate;
+    if (willShiftDay) {
+      shiftedTasksCount += d.unfinishedTasks;
+    }
+
+    dayMappings.push({
+      dayNumber: d.dayNumber,
+      title: seedDay.title,
+      originalDate: seedDay.date,
+      currentDate: d.currentDate,
+      newDate: d.isFullyCompleted ? d.currentDate : targetDate,
+      unfinishedCount: d.unfinishedTasks,
+      completedCount: d.completedTasks,
+      isFullyCompleted: d.isFullyCompleted,
+    });
+  }
+
+  const shiftedDay6 = dayMappings.find((m) => m.dayNumber === 6);
+  const isAlreadyApplied =
+    Boolean(shiftedDay6) &&
+    shiftedDay6!.currentDate === DEC24_WARMUP_DATE &&
+    missedDatesToRecord.length === 0;
+
+  const warmupItems = buildDec24WarmupPlan(state);
+  const warmupLcSet = new Set(warmupItems.map((w) => w.leetcodeNumber));
+
+  const shiftedRevisionCount = (state.revisionEvents ?? []).filter((ev) => {
+    if (ev.status !== "pending") return false;
+    if (ev.leetcodeNumber !== null && warmupLcSet.has(ev.leetcodeNumber)) {
+      return ev.dueDate !== DEC24_WARMUP_DATE || !ev.notes.includes(DEC24_WARMUP_NOTE_TAG);
+    }
+    return ev.dueDate >= "2026-12-10" && ev.dueDate <= DEC24_MISSED_WINDOW_END;
+  }).length;
+
+  const lastMapping = dayMappings[dayMappings.length - 1];
+  const newEndDate = lastMapping ? lastMapping.newDate : previousEndDate;
+
+  return {
+    isAlreadyApplied,
+    restartDate: DEC24_WARMUP_DATE,
+    shiftCalendarDays: DEC24_CONTINUATION_SHIFT_DAYS,
+    missedWindowLabel: "9–23 Dec 2026",
+    missedDatesToRecord,
+    completedDaysPreservedCount,
+    completedTasksPreservedCount,
+    shiftedDaysCount: dayMappings.filter((m) => m.currentDate !== m.newDate).length,
+    shiftedTasksCount,
+    shiftedRevisionCount,
+    previousEndDate,
+    newEndDate,
+    dayMappings,
+    warmupItems,
+  };
+}
+
+/**
+ * Applies the explicit +14 calendar-day roadmap continuation from 24 Dec 2026 and
+ * schedules the Days 1–5 LeetCode warmup revision session BEFORE Day 6 tasks,
+ * preserving all completed tasks, history, mastery rules, and full Undo snapshot.
+ */
+export function applyDec24Continuation(
+  state: StudyHubState,
+  params?: {
+    reason?: string;
+    category?: MissedDayCategory;
+    includeWarmup?: boolean;
+    nowIso?: string;
+  }
+): StudyHubState {
+  const preview = previewDec24Continuation(state);
+  if (preview.isAlreadyApplied) return state;
+
+  const now = params?.nowIso ?? new Date().toISOString();
+  const reason = params?.reason?.trim() || "College examinations (9–23 Dec 2026)";
+  const category: MissedDayCategory = params?.category ?? "college_exam";
+  const includeWarmup = params?.includeWarmup ?? true;
+
+  const snapshot = captureScheduleSnapshot(state, {
+    id: `dec24-cont-${Date.now()}`,
+    label: "Continue 24 Dec (+14d)",
+    reason,
+    missedDates: preview.missedDatesToRecord,
+    shiftedDaysCount: DEC24_CONTINUATION_SHIFT_DAYS,
+    newEndDate: preview.newEndDate,
+    createdAt: now,
+  });
+
+  const nextDayOverrides: Record<number, string> = {
+    ...getEffectiveDayDatesMap(state),
+  };
+  const mappingByDay = new Map<number, (typeof preview.dayMappings)[number]>();
+  for (const m of preview.dayMappings) {
+    mappingByDay.set(m.dayNumber, m);
+    if (!m.isFullyCompleted) {
+      nextDayOverrides[m.dayNumber] = m.newDate;
+    }
+  }
+
+  const nextTaskStates: Record<string, TaskStateRecord> = { ...state.taskStates };
+  for (const seed of ALL_TASKS) {
+    const existing = nextTaskStates[seed.id] ?? {
+      taskId: seed.id,
+      status: "pending" as const,
+      assignedDayNumber: seed.currentDayNumber,
+      assignedDate: nextDayOverrides[seed.currentDayNumber] ?? seed.currentDate,
+      originalDayNumber: seed.originalDayNumber,
+      originalDate: seed.originalDate,
+      rescheduleReason: seed.rescheduleReason,
+      actualMinutes: 0,
+      updatedAt: now,
+    };
+
+    if (existing.status === "completed") {
+      // Never modify completed tasks
+      continue;
+    }
+
+    const mapped = mappingByDay.get(existing.assignedDayNumber);
+    if (mapped && !mapped.isFullyCompleted && existing.assignedDate !== mapped.newDate) {
+      nextTaskStates[seed.id] = {
+        ...existing,
+        assignedDate: mapped.newDate,
+        rescheduleReason: `Shifted +14d for 24 Dec continuation (${reason})`,
+        updatedAt: now,
+      };
+    }
+  }
+
+  const existingMissedSet = new Set((state.missedDays ?? []).map((m) => m.date));
+  const dayByOldDate = new Map<string, number>();
+  for (const m of preview.dayMappings) {
+    dayByOldDate.set(m.currentDate, m.dayNumber);
+  }
+
+  const appendedMissed: MissedDayRecord[] = preview.missedDatesToRecord
+    .filter((dt) => !existingMissedSet.has(dt))
+    .map((dt, idx) => {
+      const matchedDay = dayByOldDate.get(dt) ?? null;
+      return {
+        id: `missed-${dt}-dec24-${idx}`,
+        date: dt,
+        dayNumber: matchedDay,
+        category,
+        reason,
+        affectedTaskIds:
+          matchedDay !== null
+            ? ALL_TASKS.filter(
+                (t) =>
+                  (nextTaskStates[t.id]?.assignedDayNumber ?? t.currentDayNumber) ===
+                    matchedDay && nextTaskStates[t.id]?.status !== "completed"
+              ).map((t) => t.id)
+            : [],
+        shiftedDaysCount: DEC24_CONTINUATION_SHIFT_DAYS,
+        createdAt: now,
+      };
+    });
+
+  // Update pending revision dates without duplicating entries
+  let nextRevisionEvents: RevisionEventRecord[] = [...(state.revisionEvents ?? [])];
+  const createdRevisionIds: string[] = [];
+  const warmupLcHandled = new Set<number>();
+
+  if (includeWarmup) {
+    for (const item of preview.warmupItems) {
+      warmupLcHandled.add(item.leetcodeNumber);
+      const pendingIdx = nextRevisionEvents.findIndex(
+        (e) => e.status === "pending" && e.leetcodeNumber === item.leetcodeNumber
+      );
+
+      if (pendingIdx >= 0) {
+        const cur = nextRevisionEvents[pendingIdx];
+        const nextNotes = cur.notes.includes(DEC24_WARMUP_NOTE_TAG)
+          ? cur.notes
+          : `${DEC24_WARMUP_NOTE_TAG} Solve independently first. ${cur.notes}`.trim();
+        nextRevisionEvents[pendingIdx] = {
+          ...cur,
+          dueDate: DEC24_WARMUP_DATE,
+          notes: nextNotes,
+          updatedAt: now,
+        };
+      } else {
+        const alreadyDoneToday = nextRevisionEvents.some(
+          (e) =>
+            e.leetcodeNumber === item.leetcodeNumber &&
+            e.status === "completed" &&
+            e.completedDate === DEC24_WARMUP_DATE
+        );
+        if (!alreadyDoneToday) {
+          const prob = PROBLEM_BY_NUMBER[item.leetcodeNumber];
+          const maxRev = nextRevisionEvents
+            .filter((e) => e.leetcodeNumber === item.leetcodeNumber)
+            .reduce((m, e) => Math.max(m, e.revisionNumber), 0);
+          const revNum = maxRev + 1;
+          const id = `rev:lc:${item.leetcodeNumber}:r${revNum}`;
+          createdRevisionIds.push(id);
+          nextRevisionEvents.push({
+            id,
+            sourceKey: `lc:${item.leetcodeNumber}`,
+            sourceKind:
+              item.sourceReason === "preseeded_ai" ? "preseeded_ai" : "leetcode_problem",
+            taskId: null,
+            leetcodeNumber: item.leetcodeNumber,
+            title: prob?.title ?? item.title,
+            topic: prob?.topic ?? item.topic,
+            difficulty: prob?.difficulty ?? item.difficulty,
+            learningTrack: "java_dsa",
+            originalCompletionDate:
+              state.problemStates[item.leetcodeNumber]?.lastAttemptDate ?? "2026-11-28",
+            originalAssistanceLevel:
+              item.currentStatus === "ai_assisted" ? "ai_assisted" : "none",
+            revisionNumber: revNum,
+            dueDate: DEC24_WARMUP_DATE,
+            status: "pending",
+            completedDate: null,
+            outcome: null,
+            notes: `${DEC24_WARMUP_NOTE_TAG} Solve independently first before Day 6 tasks.`,
+            createdAt: now,
+            updatedAt: now,
+          });
+        }
+      }
+    }
+  }
+
+  // Shift any remaining non-warmup pending revisions caught inside 10–23 Dec by +14 calendar days
+  const nextBlocked = new Set([
+    ...(state.missedDays ?? []).map((m) => m.date),
+    ...appendedMissed.map((m) => m.date),
+  ]);
+  nextRevisionEvents = nextRevisionEvents.map((ev) => {
+    if (ev.status !== "pending") return ev;
+    if (ev.leetcodeNumber !== null && warmupLcHandled.has(ev.leetcodeNumber)) {
+      return ev;
+    }
+    if (ev.dueDate >= "2026-12-10" && ev.dueDate <= DEC24_MISSED_WINDOW_END) {
+      const shiftedDue = nextValidProductiveDate(
+        addCalendarDaysIso(ev.dueDate, DEC24_CONTINUATION_SHIFT_DAYS),
+        nextBlocked
+      );
+      return {
+        ...ev,
+        dueDate: shiftedDue,
+        updatedAt: now,
+      };
+    }
+    return ev;
+  });
+
+  // Sync scheduledRevisionDate across all touched LeetCode problems
+  const nextProblemStates = { ...state.problemStates };
+  for (const ev of nextRevisionEvents) {
+    if (ev.leetcodeNumber !== null && nextProblemStates[ev.leetcodeNumber]) {
+      const pending = nextRevisionEvents
+        .filter((x) => x.leetcodeNumber === ev.leetcodeNumber && x.status === "pending")
+        .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+      nextProblemStates[ev.leetcodeNumber] = {
+        ...nextProblemStates[ev.leetcodeNumber],
+        scheduledRevisionDate: pending[0]?.dueDate ?? null,
+      };
+    }
+  }
+
+  const finalSnapshot: ScheduleAdjustmentSnapshot = {
+    ...snapshot,
+    createdRevisionIds,
+  };
+
+  return {
+    ...state,
+    updatedAt: now,
+    dayScheduleOverrides: nextDayOverrides,
+    taskStates: nextTaskStates,
+    problemStates: nextProblemStates,
+    revisionEvents: nextRevisionEvents,
+    missedDays: [...(state.missedDays ?? []), ...appendedMissed],
+    scheduleHistory: [...(state.scheduleHistory ?? []).slice(-9), finalSnapshot],
   };
 }

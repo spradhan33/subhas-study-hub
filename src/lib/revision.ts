@@ -8,8 +8,10 @@ import {
 import { addProductiveDays, DEFAULT_SHARPENER_SCHEDULE, nextValidProductiveDate } from "@/lib/schedule";
 import type {
   AssistanceLevel,
+  Difficulty,
   LearningTrack,
   LeetCodeProblemState,
+  LeetCodeStatus,
   ResetReport,
   RevisionEventRecord,
   RevisionResult,
@@ -607,4 +609,102 @@ export function buildFullResetState(
       summary: `Reset ${clearedTaskCompletions} task states, ${clearedRevisionEvents} revision entries, ${clearedStudySessions} study sessions, and ${clearedDailyNotes} daily notes; restored 11 baseline AI-assisted LeetCode records while keeping curriculum and ${preservedSharpener.length} Sharpener modules intact.`,
     },
   };
+}
+
+export const DEC24_WARMUP_DATE = "2026-12-24";
+export const DEC24_WARMUP_NOTE_TAG = "[24 Dec Days 1–5 Warmup]";
+
+export interface Dec24WarmupItem {
+  leetcodeNumber: number;
+  title: string;
+  topic: string;
+  difficulty: Difficulty;
+  firstSeenDay: number;
+  sourceReason: "preseeded_ai" | "days_1_5_history";
+  currentStatus: LeetCodeStatus;
+  attemptsCount: number;
+  existingPendingEventId: string | null;
+}
+
+/**
+ * Builds the 24 December 2026 LeetCode Days 1–5 pre-study revision session
+ * from actual persisted history without duplicating problem IDs or inventing attempts.
+ * - Includes non-mastered early AI-assisted problems (#7, #9, #1281, #2520, #412, #509, #326, #118, #119, #1572, #1295)
+ * - Cross-checks Days 1–5 tasks/problemStates and includes any genuinely attempted/completed
+ *   non-mastered Days 1–5 problems (never dumping untouched Days 3–4 backlog problems).
+ */
+export function buildDec24WarmupPlan(state: StudyHubState): Dec24WarmupItem[] {
+  const items: Dec24WarmupItem[] = [];
+  const seen = new Set<number>();
+
+  const findPendingEventId = (lcNum: number): string | null => {
+    const pending = (state.revisionEvents ?? [])
+      .filter((e) => e.status === "pending" && e.leetcodeNumber === lcNum)
+      .sort((a, b) => a.revisionNumber - b.revisionNumber || a.dueDate.localeCompare(b.dueDate));
+    return pending[0]?.id ?? null;
+  };
+
+  for (const lcNum of PRESEEDED_AI_PROBLEM_NUMBERS) {
+    const prob = PROBLEM_BY_NUMBER[lcNum];
+    if (!prob) continue;
+    const pState = state.problemStates[lcNum];
+    const status: LeetCodeStatus = pState?.status ?? "ai_assisted";
+    if (status === "independently_mastered") continue;
+    seen.add(lcNum);
+    items.push({
+      leetcodeNumber: lcNum,
+      title: prob.title,
+      topic: prob.topic,
+      difficulty: prob.difficulty,
+      firstSeenDay: prob.firstSeenDay,
+      sourceReason: "preseeded_ai",
+      currentStatus: status,
+      attemptsCount: pState?.attempts.length ?? 0,
+      existingPendingEventId: findPendingEventId(lcNum),
+    });
+  }
+
+  // Cross-check Days 1–5 tasks and problemStates for additional genuinely studied early problems
+  const extraEarlyNumbers = new Set<number>();
+  for (const seed of ALL_TASKS) {
+    if (seed.originalDayNumber > 5 || seed.leetcodeNumbers.length === 0) continue;
+    const tState = state.taskStates[seed.id];
+    const taskActive = tState?.status === "completed" || tState?.status === "in_progress";
+    for (const lcNum of seed.leetcodeNumbers) {
+      if (seen.has(lcNum)) continue;
+      const pState = state.problemStates[lcNum];
+      const status = pState?.status ?? "not_started";
+      if (status === "independently_mastered") continue;
+      const hasHistory =
+        taskActive || (pState && (pState.attempts.length > 0 || status !== "not_started"));
+      if (hasHistory) {
+        extraEarlyNumbers.add(lcNum);
+      }
+    }
+  }
+
+  const MAX_EXTRA_EARLY = 6;
+  const sortedExtras = Array.from(extraEarlyNumbers)
+    .map((n) => PROBLEM_BY_NUMBER[n])
+    .filter((p): p is NonNullable<typeof p> => Boolean(p))
+    .sort((a, b) => a.firstSeenDay - b.firstSeenDay || a.leetcodeNumber - b.leetcodeNumber)
+    .slice(0, MAX_EXTRA_EARLY);
+
+  for (const prob of sortedExtras) {
+    const pState = state.problemStates[prob.leetcodeNumber];
+    const status = pState?.status ?? "not_started";
+    items.push({
+      leetcodeNumber: prob.leetcodeNumber,
+      title: prob.title,
+      topic: prob.topic,
+      difficulty: prob.difficulty,
+      firstSeenDay: prob.firstSeenDay,
+      sourceReason: "days_1_5_history",
+      currentStatus: status,
+      attemptsCount: pState?.attempts.length ?? 0,
+      existingPendingEventId: findPendingEventId(prob.leetcodeNumber),
+    });
+  }
+
+  return items;
 }

@@ -1,10 +1,11 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, CalendarX2, RotateCcw, Undo2, X } from "lucide-react";
 import { useStudyHub } from "@/context/StudyHubContext";
 import {
   getMissedCategoryLabel,
+  previewDec24Continuation,
   previewMarkDaysAsMissed,
   previewRestartSchedule,
 } from "@/lib/reschedule";
@@ -26,7 +27,7 @@ export function ScheduleAssistantModal({
   onClose,
 }: {
   open: boolean;
-  initialMode?: "missed" | "restart";
+  initialMode?: "dec24" | "missed" | "restart";
   defaultDate?: string;
   onClose: () => void;
 }) {
@@ -35,16 +36,31 @@ export function ScheduleAssistantModal({
     analytics,
     markDaysMissedAndShift,
     restartRoadmapSchedule,
+    applyDec24ContinuationPlan,
     undoScheduleAdjustment,
   } = useStudyHub();
 
-  const [mode, setMode] = useState<"missed" | "restart">(initialMode);
+  const [mode, setMode] = useState<"dec24" | "missed" | "restart">(initialMode);
   const [startDate, setStartDate] = useState<string>(defaultDate ?? analytics.logicalTodayIso);
   const [endDate, setEndDate] = useState<string>(defaultDate ?? analytics.logicalTodayIso);
   const [category, setCategory] = useState<MissedDayCategory>("college_exam");
   const [reason, setReason] = useState<string>("");
-  const [restartDate, setRestartDate] = useState<string>("2026-12-19");
+  const [restartDate, setRestartDate] = useState<string>("2026-12-24");
+  const [includeWarmup, setIncludeWarmup] = useState(true);
   const [confirmStep, setConfirmStep] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      setMode(initialMode);
+      setConfirmStep(false);
+      if (defaultDate) {
+        setStartDate(defaultDate);
+        setEndDate(defaultDate);
+      }
+    }
+  }, [open, initialMode, defaultDate]);
+
+  const dec24Preview = useMemo(() => previewDec24Continuation(state), [state]);
 
   const missedPreview = useMemo(
     () =>
@@ -90,6 +106,16 @@ export function ScheduleAssistantModal({
     onClose();
   }
 
+  function handleConfirmDec24() {
+    applyDec24ContinuationPlan({
+      reason: reason.trim() || "College examinations (9–23 Dec 2026)",
+      category,
+      includeWarmup,
+    });
+    setConfirmStep(false);
+    onClose();
+  }
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm"
@@ -97,7 +123,7 @@ export function ScheduleAssistantModal({
       aria-modal="true"
       aria-label="Schedule adjustment"
     >
-      <div className="glass-panel w-full max-w-lg p-5 sm:p-6 space-y-4">
+      <div className="glass-panel max-h-[90vh] w-full max-w-xl overflow-y-auto p-5 sm:p-6 space-y-4">
         <div className="flex items-center justify-between border-b border-desk-border pb-3">
           <div className="flex items-center gap-2">
             <CalendarX2 className="h-4 w-4 text-desk-amber" strokeWidth={1.5} />
@@ -115,6 +141,20 @@ export function ScheduleAssistantModal({
 
         {/* Mode Switcher */}
         <div className="flex gap-1.5 rounded-[10px] border border-desk-border bg-desk-elevated/60 p-1 text-xs">
+          <button
+            type="button"
+            onClick={() => {
+              setMode("dec24");
+              setConfirmStep(false);
+            }}
+            className={`flex-1 rounded-[8px] py-1.5 font-medium transition-colors ${
+              mode === "dec24"
+                ? "bg-desk-surface text-desk-ink shadow-sm"
+                : "text-desk-secondary hover:text-desk-ink"
+            }`}
+          >
+            24 Dec (+14d)
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -141,11 +181,135 @@ export function ScheduleAssistantModal({
                 : "text-desk-secondary hover:text-desk-ink"
             }`}
           >
-            Restart Plan
+            Custom Restart
           </button>
         </div>
 
-        {mode === "missed" ? (
+        {mode === "dec24" ? (
+          <div className="space-y-3 text-xs">
+            <div className="glass-pill space-y-1.5 p-3 font-mono-num">
+              <div className="flex justify-between">
+                <span className="text-desk-secondary">Missed window</span>
+                <span className="text-desk-danger font-medium">{dec24Preview.missedWindowLabel}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-desk-secondary">Completed preserved</span>
+                <span className="text-desk-emerald font-medium">
+                  {dec24Preview.completedDaysPreservedCount} days ({dec24Preview.completedTasksPreservedCount} tasks)
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-desk-secondary">Shift rule</span>
+                <span className="text-desk-ink">+14 calendar days (Days 6–75)</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-desk-secondary">Continue date</span>
+                <span className="text-desk-amber font-medium">24 Dec 2026 (Day 6)</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-desk-secondary">New Day 75</span>
+                <span className="text-desk-emerald font-medium">{dec24Preview.newEndDate}</span>
+              </div>
+            </div>
+
+            <div className="rounded-[10px] border border-desk-border bg-desk-elevated/45 p-3 space-y-1.5">
+              <div className="font-medium text-desk-ink">Date mapping preview</div>
+              <div className="grid grid-cols-2 gap-1 font-mono-num text-[11px] text-desk-secondary sm:grid-cols-3">
+                {dec24Preview.dayMappings.slice(0, 5).map((m) => (
+                  <div key={m.dayNumber} className="rounded-[6px] bg-desk-surface px-2 py-1">
+                    D{m.dayNumber}: {m.originalDate.slice(5)} &rarr; {m.newDate.slice(5)}
+                  </div>
+                ))}
+                {dec24Preview.dayMappings.length > 5 && (
+                  <div className="rounded-[6px] bg-desk-surface px-2 py-1 text-desk-ink">
+                    D75: 02-17 &rarr; {dec24Preview.newEndDate.slice(5)}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <label className="flex cursor-pointer items-center justify-between gap-2 rounded-[10px] border border-desk-border bg-desk-elevated/45 p-3">
+              <div>
+                <div className="font-medium text-desk-ink">
+                  Schedule Days 1–5 LeetCode Warmup ({dec24Preview.warmupItems.length} problems)
+                </div>
+                <div className="text-[11px] text-desk-secondary">
+                  Runs on 24 Dec before Day 6 · Solve independently first
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={includeWarmup}
+                onChange={(e) => setIncludeWarmup(e.target.checked)}
+                className="h-4 w-4 accent-[var(--amber)]"
+              />
+            </label>
+
+            {includeWarmup && dec24Preview.warmupItems.length > 0 && (
+              <div className="max-h-28 overflow-y-auto rounded-[10px] border border-desk-border bg-desk-elevated/35 p-2.5 font-mono-num text-[11px] text-desk-secondary">
+                {dec24Preview.warmupItems.map((w) => (
+                  <div key={w.leetcodeNumber} className="flex items-center justify-between py-0.5">
+                    <span className="truncate text-desk-ink">
+                      #{w.leetcodeNumber} {w.title}
+                    </span>
+                    <span className="shrink-0 text-desk-amber">
+                      {w.currentStatus === "ai_assisted" ? "AI" : w.currentStatus}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+              {hasUndo ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    undoScheduleAdjustment();
+                    onClose();
+                  }}
+                  className="btn-press inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-desk-border bg-desk-elevated px-3 text-desk-secondary hover:text-desk-ink"
+                >
+                  <Undo2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+                  <span>Undo ({latestHistory?.label})</span>
+                </button>
+              ) : (
+                <span />
+              )}
+
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="h-9 rounded-[8px] border border-desk-border px-3.5 text-desk-secondary hover:text-desk-ink"
+                >
+                  Cancel
+                </button>
+                {dec24Preview.isAlreadyApplied ? (
+                  <span className="inline-flex h-9 items-center rounded-[8px] bg-desk-emerald-soft px-3.5 font-medium text-desk-emerald">
+                    24 Dec plan active
+                  </span>
+                ) : !confirmStep ? (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmStep(true)}
+                    className="btn-press h-9 rounded-[8px] bg-desk-btn-primary px-4 font-medium text-desk-btn-primary-ink"
+                  >
+                    Preview & apply
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleConfirmDec24}
+                    className="btn-press h-9 rounded-[8px] bg-desk-emerald px-4 font-medium text-white"
+                  >
+                    Confirm 24 Dec shift
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        ) : mode === "missed" ? (
           <div className="space-y-3 text-xs">
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
